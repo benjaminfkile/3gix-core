@@ -111,20 +111,30 @@ fn host() -> Result<&'static ModuleHost, Failure> {
         .map_err(|e| Failure::from(e.clone()))
 }
 
-/// Admits `bytes` under `hash` with [`ModuleHost::load`], reusing the
-/// compiled module of the previous call when its bytes hash to the same
-/// value. The hash is checked on every call; reuse only skips compiling the
-/// same bytes again, so it never changes the output.
+/// How many compiled modules [`load`] keeps for reuse.
+const LOADED_KEPT: usize = 8;
+
+/// Admits `bytes` under `hash` with [`ModuleHost::load`], reusing a compiled
+/// module from one of the last [`LOADED_KEPT`] distinct modules loaded when
+/// its bytes hash to the same value (most recently used first). The hash is
+/// checked on every call; reuse only skips compiling the same bytes again, so
+/// it never changes the output. Keeping several matters when calls alternate
+/// between modules: with only the last one kept, every switch compiled again.
 fn load(bytes: &[u8], hash: &[u8; 32]) -> Result<Arc<LoadedModule>, Failure> {
-    static LAST: Mutex<Option<Arc<LoadedModule>>> = Mutex::new(None);
+    static KEPT: Mutex<Vec<Arc<LoadedModule>>> = Mutex::new(Vec::new());
     if sha256(bytes) == *hash {
-        let last = LAST.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(m) = last.as_ref().filter(|m| m.hash() == *hash) {
-            return Ok(Arc::clone(m));
+        let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(i) = kept.iter().position(|m| m.hash() == *hash) {
+            let m = kept.remove(i);
+            kept.insert(0, Arc::clone(&m));
+            return Ok(m);
         }
     }
     let loaded = Arc::new(host()?.load(bytes, hash)?);
-    *LAST.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&loaded));
+    let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
+    kept.retain(|m| m.hash() != *hash);
+    kept.insert(0, Arc::clone(&loaded));
+    kept.truncate(LOADED_KEPT);
     Ok(loaded)
 }
 
