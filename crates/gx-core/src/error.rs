@@ -592,7 +592,7 @@ pub mod codes {
         // layer kinds (`client-compute.md` section 2.2). Checked by `sheet`
         // and `validate::validate_for_kind`.
 
-        /// Fewer bytes than the 56-byte sheet tile header, or than the
+        /// Fewer bytes than the 48-byte sheet tile header, or than the
         /// header and the rhythm rates it counts.
         SHEET_TOO_SHORT = 1061;
         /// The magic is not `3GSH`.
@@ -607,7 +607,7 @@ pub mod codes {
         /// density, refractive index, or `block_len`, or bytes after the
         /// header.
         SHEET_EMPTY_INVALID = 1066;
-        /// The state is neither 0 (solid) nor 1 (fluid).
+        /// The state is neither 1 (solid) nor 2 (fluid).
         SHEET_STATE = 1067;
         /// More than 16 rhythms.
         SHEET_RHYTHM_COUNT = 1068;
@@ -615,7 +615,8 @@ pub mod codes {
         SHEET_DENSITY = 1069;
         /// The refractive index is not finite and at least 1.
         SHEET_REFRACTIVE_INDEX = 1070;
-        /// A rhythm rate is not finite and positive.
+        /// A rhythm rate is not finite and positive, or the rates are not
+        /// strictly ascending.
         SHEET_RHYTHM_RATE = 1071;
         /// `block_len` is not the block length for the rhythm count, or the
         /// bytes after the rhythm rates, or the zstd frame's content, are

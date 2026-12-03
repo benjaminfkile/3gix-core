@@ -374,17 +374,17 @@ Checked by `sheet` in this order, then by `validate::validate_for_kind`. Under a
 
 | Code | Rule |
 |---|---|
-| 1061 | Fewer than the 56 header bytes, or than the header and the `8 x rhythm_count` bytes of rhythm rates (checked after 1068). |
+| 1061 | Fewer than the 48 header bytes, or than the header and the `8 x rhythm_count` bytes of rhythm rates (checked after 1070). |
 | 1062 | The magic is not `3GSH`. |
 | 1063 | `format_version` is not 1. |
 | 1064 | A reserved field or a flag bit other than EMPTY and ZSTD is set. |
 | 1065 | `frame_id`, `face`, `level`, `x`, or `y` differs from the key. |
 | 1066 | An EMPTY tile has the ZSTD flag, a non-zero state, rhythm count, density, refractive index, or `block_len`, or bytes after the header. |
-| 1067 | The state is neither 0 (solid) nor 1 (fluid). |
+| 1067 | The state is neither 1 (solid) nor 2 (fluid). |
 | 1068 | More than 16 rhythms. |
 | 1069 | The density is not finite and positive. |
 | 1070 | The refractive index is not finite and at least 1. |
-| 1071 | A rhythm rate is not finite and positive. |
+| 1071 | A rhythm rate is not finite and positive, or a rate is not above the one before it (the rates are strictly ascending). |
 | 1072 | `block_len` is not the block length for the rhythm count (`sheet::block_len`), the bytes after the rhythm rates are not the block, or the zstd frame is malformed or does not hold exactly the block. |
 | 1073 | A top or a parent top is not finite. |
 | 1074 | A radiating temperature is not finite and at least 0. |
