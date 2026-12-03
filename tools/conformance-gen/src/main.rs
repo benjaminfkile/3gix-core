@@ -13,6 +13,8 @@
 //! `OUT_DIR/sheet/` ([`sheet`]),
 //! `OUT_DIR/module-io/` ([`module_io`]), `OUT_DIR/module/` ([`module`]),
 //! `OUT_DIR/module-v2/` and `OUT_DIR/module-frame/` ([`module_v2`]),
+//! `OUT_DIR/module-sheet/`, `OUT_DIR/module-sheet-solid/`, and
+//! `OUT_DIR/module-agitation/` ([`module_sheet`]),
 //! `OUT_DIR/integrate/` ([`integrate`]), and
 //! `OUT_DIR/light/` ([`light`]), the files
 //! checked in under the same names in
@@ -60,6 +62,7 @@ mod light;
 mod manifest;
 mod module;
 mod module_io;
+mod module_sheet;
 mod module_v2;
 mod overlay;
 mod registry;
@@ -945,6 +948,7 @@ fn generate() -> Vec<File> {
     files.extend(module_io::files());
     files.extend(module::files());
     files.extend(module_v2::files());
+    files.extend(module_sheet::files());
     files.extend(integrate::files());
     files.extend(light::files());
     files.sort_by(|a, b| a.0.cmp(&b.0));

@@ -187,10 +187,13 @@ name = "conformance-gen"
 version = "0.1.0"
 dependencies = [
  "gx-core",
+ "gx-module-agitation",
  "gx-module-frame",
  "gx-module-guest",
  "gx-module-overlay",
  "gx-module-reader",
+ "gx-module-sheet",
+ "gx-module-sheet-solid",
  "gx-module-test",
  "serde_json",
  "zstd",
@@ -638,6 +641,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gx-module-agitation"
+version = "0.1.0"
+dependencies = [
+ "gx-core",
+ "gx-module-guest",
+]
+
+[[package]]
 name = "gx-module-frame"
 version = "0.1.0"
 dependencies = [
@@ -679,6 +690,22 @@ dependencies = [
  "gx-module-guest",
  "gx-module-host",
  "gx-module-test",
+]
+
+[[package]]
+name = "gx-module-sheet"
+version = "0.1.0"
+dependencies = [
+ "gx-core",
+ "gx-module-guest",
+]
+
+[[package]]
+name = "gx-module-sheet-solid"
+version = "0.1.0"
+dependencies = [
+ "gx-core",
+ "gx-module-guest",
 ]
 
 [[package]]

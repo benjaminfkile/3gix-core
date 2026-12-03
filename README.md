@@ -124,6 +124,15 @@ crates/gx-module-frame/  a tiny version 1 example module that declares one
                      frame, for frames slots in tests
 crates/gx-module-overlay/ a tiny version 1 example module for an overlay
                      layer: overlay tiles on frame 7, nothing else
+crates/gx-module-sheet/ a tiny version 1 example module for a sheet layer:
+                     a fluid sheet at a level top with two rhythms, over
+                     every frame
+crates/gx-module-sheet-solid/ a tiny version 1 example module for a sheet
+                     layer: a solid sheet in two caps about the z axis,
+                     over every frame
+crates/gx-module-agitation/ a tiny version 1 example module for an overlay
+                     layer: agitation only (overlay version 2) in a band
+                     about the xy plane, over every frame
 crates/gx-module-reader/ a tiny version 2 example module reading a frame
                      record and gx-module-test's layer
 conformance/         conformance vectors any implementation must pass
@@ -167,6 +176,14 @@ conformance/         conformance vectors any implementation must pass
                      cases (1076, 1077)
   module-overlay/    example overlay module cases: empty answers, overlay
                      tiles of frame 7, and another frame's empty tile
+  module-sheet/      example fluid sheet module cases: empty answers, a
+                     level-0 tile, a deep tile, and another frame's tile
+  module-sheet-solid/ example solid sheet module cases: empty answers, a
+                     level-0 tile, a deep tile, a tile across a cap's edge,
+                     an empty tile, and another frame's tile
+  module-agitation/  example agitation module cases: empty answers, a
+                     level-0 tile, a deep tile, a tile across the band's
+                     edge, an empty tile, and another frame's tile
 include/gx_core.h    hand-written C header for the C ABI
 include/gx_module_host.h  hand-written C header for the module host's C ABI
 tools/abi-check/     C program that links the shared library through the header
