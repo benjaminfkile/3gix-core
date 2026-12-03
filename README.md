@@ -13,7 +13,8 @@ The shared library of the 3GIX space runtime. It is the only place the renderer,
 - **Section addresses, source manifests, module bytes.** The SHA-256 section address and span index of `client-compute.md` sections 2.4 and 3 (`address`), source manifests (`manifest`), epoch indexes and the epoch rule that picks a span's manifest (`epochs`, section 5.4), and the request, tile, and source id bytes that cross the module ABI (`module_io`), all on a dependency-free SHA-256 (`sha256`).
 - **Universe time.** Wall-clock milliseconds to seconds since the origin and back (`clock`), exact in the round trip within `2^51` ms of the origin. Every registry's epoch is 0, the origin.
 - **Hub container.** Decoding of the container the hub stores per chunk, with every table entry bounds checked. The hub's layer ids are read past and dropped.
-- **C ABI.** `gx_format_version`, `gx_validate`, `gx_error_name`, `gx_section_address`, `gx_manifest_validate`, `gx_epochs_validate`, `gx_epochs_manifest`, and `gx_frame_record_agrees`, exported from a native shared library so a .NET hub or a compiler in any language can call the validator and compute addresses.
+- **Overlay and sheet tiles.** `matter-format.md` sections 12 and 13: overlay tiles (`3GSO`, the material of part of a frame's surface) and sheet tiles (`3GSH`, matter lying over a frame's base surface: state, density, refractive index, top with its border ring, presence, albedo, clarity, roughness, radiating temperature, and up to 16 rhythms), on the keys and vertex grid of surface tiles; encoders, decoders, validators (codes 1051 to 1059 and 1061 to 1078), and the layer kinds plain, overlay, and sheet (`validate_for_kind`, `gx_validate_kind`, `validate_kind`).
+- **C ABI.** `gx_format_version`, `gx_validate`, `gx_validate_layer`, `gx_validate_kind`, `gx_error_name`, `gx_section_address`, `gx_manifest_validate`, `gx_epochs_validate`, `gx_epochs_manifest`, and `gx_frame_record_agrees`, exported from a native shared library so a .NET hub or a compiler in any language can call the validator and compute addresses.
 - **WebAssembly build.** The same crate for the browser renderer and sandboxed compilers.
 - **Conformance vectors.** Golden sections, registries, integrator states, and light-time solutions any second implementation must pass.
 - **Vocabulary lint.** A CI script consumers run that fails on domain words in source.
@@ -87,11 +88,17 @@ crates/gx-core/      the core library: rlib, C ABI cdylib, and WebAssembly expor
   src/clock.rs       wall-clock milliseconds to seconds since the origin and back
   src/container.rs   hub container: decode a chunk of matter sections or of
                      registries, and encode one for tests
-  src/validate.rs    top-level validator: matter, registry, surface tile, or
-                     frame record chosen by key
+  src/surface.rs     surface tiles (matter-format.md section 10)
+  src/overlay.rs     overlay tiles (matter-format.md section 12)
+  src/sheet.rs       sheet tiles (matter-format.md section 13): encode,
+                     decode, validate
+  src/validate.rs    top-level validator: matter, registry, surface, overlay,
+                     or sheet tile, or frame record chosen by key and magic,
+                     and the layer kinds (plain, overlay, sheet)
   src/error.rs       ValidationError, the stable numeric error codes, and
                      their short names
-  src/lib.rs         C ABI (gx_format_version, gx_validate, gx_error_name,
+  src/lib.rs         C ABI (gx_format_version, gx_validate,
+                     gx_validate_layer, gx_validate_kind, gx_error_name,
                      gx_section_address, gx_manifest_validate,
                      gx_epochs_validate, gx_epochs_manifest,
                      gx_frame_record_agrees) and the
@@ -152,6 +159,9 @@ conformance/         conformance vectors any implementation must pass
                      and another frame key
   overlay/           overlay tiles: valid, empty, one invalid file per
                      code 1051 to 1057, and layer-aware cases (1058, 1059)
+  sheet/             sheet tiles: 0, 2, and 16 rhythms, raw and zstd, empty,
+                     one invalid file per code 1061 to 1075, and layer kind
+                     cases (1076, 1077)
   module-overlay/    example overlay module cases: empty answers, overlay
                      tiles of frame 7, and another frame's empty tile
 include/gx_core.h    hand-written C header for the C ABI

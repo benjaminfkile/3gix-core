@@ -6,7 +6,7 @@
  *                  REGISTRY_V1_VECTOR MANIFEST_VECTOR BAD_MANIFEST_VECTOR
  *                  EPOCHS_VECTOR BAD_EPOCHS_VECTOR
  *                  FRAME_REGISTRY FRAME_RECORD DISAGREEING_RECORD
- *                  OVERLAY_TILE SURFACE_TILE
+ *                  OVERLAY_TILE SURFACE_TILE SHEET_TILE
  *
  * Calls gx_format_version, then gx_validate with a valid registry vector
  * (registry format version 2), a valid matter vector (matter format
@@ -21,7 +21,10 @@
  * vectors of conformance/frame-record/valid/, and gx_validate and
  * gx_validate_layer on an overlay tile of conformance/overlay/valid/ and a
  * surface tile of conformance/overlay/layer/ under an overlay layer and
- * another layer (matter-format.md section 12.5).
+ * another layer (matter-format.md section 12.5), and gx_validate and
+ * gx_validate_kind on a sheet tile of conformance/sheet/valid/ under each
+ * layer kind, the surface and overlay tiles under a sheet layer, and an
+ * unknown kind (matter-format.md section 13.6).
  * Run by scripts/ci.sh. Exits 0 when every check passes.
  */
 
@@ -119,11 +122,11 @@ static int32_t validate(const char* key, const uint8_t* bytes, size_t len,
 }
 
 int main(int argc, char** argv) {
-    if (argc != 14) {
+    if (argc != 15) {
         fputs("usage: abi_check REGISTRY_VECTOR MATTER_VECTOR MATTER_KEY "
               "REGISTRY_V1_VECTOR MANIFEST_VECTOR BAD_MANIFEST_VECTOR "
               "EPOCHS_VECTOR BAD_EPOCHS_VECTOR FRAME_REGISTRY FRAME_RECORD "
-              "DISAGREEING_RECORD OVERLAY_TILE SURFACE_TILE\n",
+              "DISAGREEING_RECORD OVERLAY_TILE SURFACE_TILE SHEET_TILE\n",
               stderr);
         return 2;
     }
@@ -312,6 +315,51 @@ int main(int argc, char** argv) {
         check(gx_validate_layer((const uint8_t*)ok, strlen(ok), NULL, 3, 1, err,
                                 sizeof err) == 106,
               "null bytes with non-zero length returns 106");
+        free(ov);
+        free(sf);
+    }
+
+    /* Sheet tiles and the layer kinds under the same key. */
+    {
+        const char* ok = "s-7-2-3-5-6";
+        size_t sh_len = 0;
+        size_t ov_len = 0;
+        size_t sf_len = 0;
+        uint8_t* sh = read_file(argv[14], &sh_len);
+        uint8_t* ov = read_file(argv[12], &ov_len);
+        uint8_t* sf = read_file(argv[13], &sf_len);
+        check(gx_validate((const uint8_t*)ok, strlen(ok), sh, sh_len, err, sizeof err) == 0,
+              "sheet tile validates under a surface key");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), sh, sh_len, 2, err,
+                               sizeof err) == 0,
+              "sheet tile validates under a sheet layer");
+        rc = gx_validate_kind((const uint8_t*)ok, strlen(ok), sh, sh_len, 0, err, sizeof err);
+        printf("      sheet tile under a plain layer: %d %s: %s\n", (int)rc,
+               gx_error_name(rc), err);
+        check(rc == 1077 && strcmp(gx_error_name(rc), "SHEET_NOT_SHEET_LAYER") == 0,
+              "sheet tile under a plain layer returns 1077");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), sh, sh_len, 1, err,
+                               sizeof err) == 1077,
+              "sheet tile under an overlay layer returns 1077");
+        rc = gx_validate_kind((const uint8_t*)ok, strlen(ok), sf, sf_len, 2, err, sizeof err);
+        check(rc == 1076 && strcmp(gx_error_name(rc), "SHEET_LAYER_REFUSED") == 0,
+              "surface tile under a sheet layer returns 1076");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), ov, ov_len, 2, err,
+                               sizeof err) == 1076,
+              "overlay tile under a sheet layer returns 1076");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), ov, ov_len, 1, err,
+                               sizeof err) == 0,
+              "overlay tile validates under kind 1");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), sf, sf_len, 0, err,
+                               sizeof err) == 0,
+              "surface tile validates under kind 0");
+        rc = gx_validate_kind((const uint8_t*)ok, strlen(ok), sh, sh_len, 3, err, sizeof err);
+        check(rc == 1078 && strcmp(gx_error_name(rc), "LAYER_KIND_UNKNOWN") == 0,
+              "kind 3 returns 1078");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), NULL, 3, 2, err,
+                               sizeof err) == 106,
+              "null bytes with non-zero length returns 106");
+        free(sh);
         free(ov);
         free(sf);
     }

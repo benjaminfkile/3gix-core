@@ -30,6 +30,7 @@
 //! | 1031 to 1039 | input lists and input bytes (`client-compute.md` section 4.1) |
 //! | 1041 to 1049 | identities, address version 2, and the input span rule (`client-compute.md` sections 3, 10.3, and 10.5) |
 //! | 1051 to 1059 | overlay tiles and the layer-aware check (`matter-format.md` section 12, `client-compute.md` section 2.2) |
+//! | 1061 to 1079 | sheet tiles and the layer kinds (`matter-format.md` section 13, `client-compute.md` section 2.2) |
 //!
 //! The full table with the check order lives in `docs/errors.md`. A code
 //! never changes meaning once published. New rules get new codes.
@@ -586,6 +587,56 @@ pub mod codes {
         /// An overlay tile under a surface key of a layer that is not an
         /// overlay layer.
         OVERLAY_NOT_OVERLAY_LAYER = 1059;
+
+        // 1061 to 1079: sheet tiles (`matter-format.md` section 13) and the
+        // layer kinds (`client-compute.md` section 2.2). Checked by `sheet`
+        // and `validate::validate_for_kind`.
+
+        /// Fewer bytes than the 56-byte sheet tile header, or than the
+        /// header and the rhythm rates it counts.
+        SHEET_TOO_SHORT = 1061;
+        /// The magic is not `3GSH`.
+        SHEET_BAD_MAGIC = 1062;
+        /// `format_version` is not 1.
+        SHEET_BAD_VERSION = 1063;
+        /// A reserved field or an unknown flag bit is set.
+        SHEET_RESERVED_NONZERO = 1064;
+        /// `frame_id`, `face`, `level`, `x`, or `y` differs from the key.
+        SHEET_KEY_MISMATCH = 1065;
+        /// An EMPTY tile has the ZSTD flag, a non-zero state, rhythm count,
+        /// density, refractive index, or `block_len`, or bytes after the
+        /// header.
+        SHEET_EMPTY_INVALID = 1066;
+        /// The state is neither 0 (solid) nor 1 (fluid).
+        SHEET_STATE = 1067;
+        /// More than 16 rhythms.
+        SHEET_RHYTHM_COUNT = 1068;
+        /// The density is not finite and positive.
+        SHEET_DENSITY = 1069;
+        /// The refractive index is not finite and at least 1.
+        SHEET_REFRACTIVE_INDEX = 1070;
+        /// A rhythm rate is not finite and positive.
+        SHEET_RHYTHM_RATE = 1071;
+        /// `block_len` is not the block length for the rhythm count, or the
+        /// bytes after the rhythm rates, or the zstd frame's content, are
+        /// not the block.
+        SHEET_BLOCK_LENGTH = 1072;
+        /// A top or a parent top is not finite.
+        SHEET_TOP = 1073;
+        /// A radiating temperature is not finite and at least 0.
+        SHEET_TEMPERATURE = 1074;
+        /// A rhythm term or a parent rhythm term is not finite.
+        SHEET_RHYTHM_TERM = 1075;
+        /// Under a sheet layer: a surface or overlay tile under a surface
+        /// key, a matter section that is not empty under a cell key, a
+        /// registry that is not empty, or a frame record that is not empty.
+        SHEET_LAYER_REFUSED = 1076;
+        /// A sheet tile under a surface key of a layer that is not a sheet
+        /// layer.
+        SHEET_NOT_SHEET_LAYER = 1077;
+        /// The C ABI or the WebAssembly binding was given a layer kind other
+        /// than 0 (plain), 1 (overlay), or 2 (sheet).
+        LAYER_KIND_UNKNOWN = 1078;
     }
 }
 

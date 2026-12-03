@@ -1,5 +1,6 @@
 //! Regenerates the matter section, frame registry, hub container, section
-//! address, source manifest, epoch index, frame record, module request and tile, example
+//! address, source manifest, epoch index, frame record, overlay tile, sheet
+//! tile, module request and tile, example
 //! module, integrator, and light-time conformance vectors.
 //!
 //! Usage: `conformance-gen OUT_DIR`. Writes `OUT_DIR/matter/valid/`,
@@ -9,6 +10,7 @@
 //! `OUT_DIR/input-list/` ([`input_list`]), `OUT_DIR/manifest/` ([`manifest`]),
 //! `OUT_DIR/epochs/` ([`epochs`]), `OUT_DIR/frame-record/` ([`frame_record`]),
 //! `OUT_DIR/overlay/` and `OUT_DIR/module-overlay/` ([`overlay`]),
+//! `OUT_DIR/sheet/` ([`sheet`]),
 //! `OUT_DIR/module-io/` ([`module_io`]), `OUT_DIR/module/` ([`module`]),
 //! `OUT_DIR/module-v2/` and `OUT_DIR/module-frame/` ([`module_v2`]),
 //! `OUT_DIR/integrate/` ([`integrate`]), and
@@ -61,6 +63,7 @@ mod module_io;
 mod module_v2;
 mod overlay;
 mod registry;
+mod sheet;
 
 /// SplitMix64: a small, fixed, portable pseudo-random sequence.
 struct SplitMix64(u64);
@@ -938,6 +941,7 @@ fn generate() -> Vec<File> {
     files.extend(epochs::files());
     files.extend(frame_record::files());
     files.extend(overlay::files());
+    files.extend(sheet::files());
     files.extend(module_io::files());
     files.extend(module::files());
     files.extend(module_v2::files());

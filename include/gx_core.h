@@ -65,6 +65,21 @@ int32_t gx_validate_layer(const uint8_t* key, size_t key_len,
                           int32_t overlay, char* err_buf, size_t err_cap);
 
 /*
+ * Validates one submitted section under its chunk key for a layer of kind
+ * `kind`: 0 plain, 1 overlay, 2 sheet (matter-format.md sections 12.5 and
+ * 13.6, client-compute.md section 2.2). Kinds 0 and 1 check as
+ * gx_validate_layer does with `overlay` 0 and 1, and also refuse a sheet tile
+ * with 1077. Under a sheet layer a surface key takes only a sheet tile (empty
+ * or not), a cell key only the empty matter section, `registry` only the
+ * empty registry, and a frame key only the empty frame record; anything else
+ * valid fails with 1076. Any other `kind` returns 1078. Return value,
+ * `err_buf`, and NULL pointer rules as gx_validate.
+ */
+int32_t gx_validate_kind(const uint8_t* key, size_t key_len,
+                         const uint8_t* bytes, size_t bytes_len,
+                         int32_t kind, char* err_buf, size_t err_cap);
+
+/*
  * Returns the short name of error code `code`, such as "BAD_MAGIC" for 102,
  * as a static NUL-terminated ASCII string the caller must not free. Unknown
  * codes, including 0, give the empty string. Never returns NULL.

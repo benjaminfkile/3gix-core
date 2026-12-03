@@ -70,11 +70,14 @@
 //! - [`overlay`]: overlay tiles, encode, decode, validate, and the
 //!   compositing formula every renderer build shares (`matter-format.md`
 //!   section 12, `rendering.md` section 7 item 6).
+//! - [`sheet`]: sheet tiles, encode, decode, and validate
+//!   (`matter-format.md` section 13).
 //! - [`clock`]: universe time, seconds since the origin, from and to the
 //!   hub's wall-clock milliseconds (`space-model.md` section 7 item 5).
 //! - The C ABI (`matter-format.md` sections 7 and 11.4, `client-compute.md`
-//!   sections 3, 5.1, and 5.4, `matter-format.md` section 12.5):
+//!   sections 3, 5.1, and 5.4, `matter-format.md` sections 12.5 and 13.6):
 //!   [`gx_format_version`], [`gx_validate`], [`gx_validate_layer`],
+//!   [`gx_validate_kind`],
 //!   [`gx_error_name`], [`gx_section_address`], [`gx_manifest_validate`],
 //!   [`gx_epochs_validate`], [`gx_epochs_manifest`],
 //!   [`gx_frame_record_agrees`], and the layer input functions of
@@ -84,7 +87,7 @@
 //!   [`gx_input_list_validate`], and [`gx_input_list_entry`], declared in
 //!   `include/gx_core.h`.
 //! - WebAssembly exports, on `wasm32` only: `format_version`, `validate`,
-//!   `validate_layer`, `decode_chunk_mass`, `section_address`, `manifest_validate`,
+//!   `validate_layer`, `validate_kind`, `decode_chunk_mass`, `section_address`, `manifest_validate`,
 //!   `epochs_validate`, `epochs_manifest`,
 //!   `layer_identity`, `section_address_v2`, `frames_slot_value`,
 //!   `inputs_sha256`, `input_span_index`, `input_list_validate`,
@@ -126,11 +129,12 @@ pub mod radiance;
 pub mod registry;
 pub mod rotation;
 pub mod sha256;
+pub mod sheet;
 pub mod surface;
 pub mod units;
 pub mod validate;
 
-pub use validate::{validate, validate_for_layer};
+pub use validate::{validate, validate_for_kind, validate_for_layer, LayerKind};
 
 use error::{codes, ValidationError};
 
@@ -164,7 +168,7 @@ unsafe fn slice<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
 fn validate_ffi(
     key: Option<&[u8]>,
     bytes: Option<&[u8]>,
-    overlay: Option<bool>,
+    kind: Option<i64>,
 ) -> Result<(), ValidationError> {
     let key = key.ok_or_else(|| {
         ValidationError::new(
@@ -184,9 +188,9 @@ fn validate_ffi(
             "bytes: null pointer with non-zero bytes_len",
         )
     })?;
-    match overlay {
+    match kind {
         None => validate(key, bytes),
-        Some(overlay) => validate_for_layer(key, bytes, overlay),
+        Some(kind) => validate_for_kind(key, bytes, LayerKind::from_number(kind)?),
     }
 }
 
@@ -262,7 +266,46 @@ pub unsafe extern "C" fn gx_validate_layer(
     // SAFETY: the caller guarantees each non-null pointer is valid for its
     // length.
     let (key, bytes) = unsafe { (slice(key, key_len), slice(bytes, bytes_len)) };
-    match validate_ffi(key, bytes, Some(overlay != 0)) {
+    match validate_ffi(key, bytes, Some(i64::from(overlay != 0))) {
+        Ok(()) => 0,
+        Err(e) => {
+            // SAFETY: the caller guarantees `err_buf` is valid for `err_cap`
+            // bytes when it is non-null and `err_cap` is non-zero.
+            unsafe { write_reason(err_buf.cast::<u8>(), err_cap, &e.reason) };
+            i32::from(e.code)
+        }
+    }
+}
+
+/// Validates one submitted section under its key for a layer of kind
+/// `kind`: 0 plain, 1 overlay, 2 sheet (`matter-format.md` sections 12.5 and
+/// 13.6, `client-compute.md` section 2.2), as [`validate::validate_for_kind`]
+/// does.
+///
+/// Returns 0 on success or the error code on failure, and writes the reason
+/// into `err_buf` exactly as [`gx_validate`] does, with the same null pointer
+/// rules: 207 for a null `key` with a non-zero `key_len`, 206 for a key that
+/// is not UTF-8 or not a chunk key, and 106 for a null `bytes` with a
+/// non-zero `bytes_len`. Any other `kind` fails with 1078
+/// (`LAYER_KIND_UNKNOWN`), checked after the key and the bytes pointers.
+///
+/// # Safety
+///
+/// As [`gx_validate`].
+#[cfg_attr(feature = "exports", no_mangle)]
+pub unsafe extern "C" fn gx_validate_kind(
+    key: *const u8,
+    key_len: usize,
+    bytes: *const u8,
+    bytes_len: usize,
+    kind: i32,
+    err_buf: *mut c_char,
+    err_cap: usize,
+) -> i32 {
+    // SAFETY: the caller guarantees each non-null pointer is valid for its
+    // length.
+    let (key, bytes) = unsafe { (slice(key, key_len), slice(bytes, bytes_len)) };
+    match validate_ffi(key, bytes, Some(i64::from(kind))) {
         Ok(()) => 0,
         Err(e) => {
             // SAFETY: the caller guarantees `err_buf` is valid for `err_cap`
@@ -1022,6 +1065,17 @@ mod wasm {
         crate::validate_for_layer(key, bytes, overlay).map_err(js)
     }
 
+    /// Validates one submitted section under a chunk key for a layer of
+    /// kind `kind`: 0 plain, 1 overlay, 2 sheet (`matter-format.md`
+    /// sections 12.5 and 13.6). Throws an `Error` with message
+    /// `CODE: REASON` on failure, 1078 for any other kind.
+    #[wasm_bindgen]
+    pub fn validate_kind(key: &str, bytes: &[u8], kind: u32) -> Result<(), JsError> {
+        crate::validate::LayerKind::from_number(i64::from(kind))
+            .and_then(|k| crate::validate_for_kind(key, bytes, k))
+            .map_err(js)
+    }
+
     /// The section address (`client-compute.md` section 3) as lowercase
     /// hex. `module` and `manifest` are 32-byte SHA-256 digests; pass
     /// `undefined` or `null` for no manifest. Throws an `Error` with message
@@ -1314,7 +1368,7 @@ pub use wasm::{
     decode_chunk_mass, epochs_manifest, epochs_validate, format_version, frames_slot_value,
     input_list_validate, input_span_index, inputs_sha256, integrate_registry, layer_identity,
     light_retarded_state, manifest_validate, section_address, section_address_v2, universe_seconds,
-    validate_layer, wall_ms,
+    validate_kind, validate_layer, wall_ms,
 };
 
 #[cfg(test)]

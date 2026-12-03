@@ -1,0 +1,32 @@
+{
+  "key": "s-7-2-3-5-6",
+  "vectors": {
+    "1061-rates-short.bin": 1061,
+    "1061-too-short.bin": 1061,
+    "1062-bad-magic.bin": 1062,
+    "1063-version-2.bin": 1063,
+    "1064-flag-bit.bin": 1064,
+    "1064-reserved.bin": 1064,
+    "1065-frame-id.bin": 1065,
+    "1065-level.bin": 1065,
+    "1066-empty-density.bin": 1066,
+    "1066-empty-trailing.bin": 1066,
+    "1066-empty-zstd.bin": 1066,
+    "1067-state.bin": 1067,
+    "1068-rhythm-count.bin": 1068,
+    "1069-density-nan.bin": 1069,
+    "1069-density-zero.bin": 1069,
+    "1070-refractive-index-below-1.bin": 1070,
+    "1071-rhythm-rate-infinite.bin": 1071,
+    "1071-rhythm-rate-zero.bin": 1071,
+    "1072-block-len.bin": 1072,
+    "1072-block-short.bin": 1072,
+    "1072-rhythm-count-block.bin": 1072,
+    "1072-zstd-truncated.bin": 1072,
+    "1073-parent-top-infinite.bin": 1073,
+    "1073-top-nan.bin": 1073,
+    "1074-temperature-negative.bin": 1074,
+    "1075-parent-rhythm-term-infinite.bin": 1075,
+    "1075-rhythm-term-nan.bin": 1075
+  }
+}
