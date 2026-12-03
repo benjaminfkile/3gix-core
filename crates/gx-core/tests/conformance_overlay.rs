@@ -3,9 +3,12 @@
 //!
 //! Every valid tile must validate under its key through [`overlay::validate`],
 //! the top-level validator, and `gx_validate`, and decode and re-encode to
-//! the same bytes. Every file in `invalid/index.json` must fail with its
-//! code under an overlay layer (under `gx_validate`, bytes without the
-//! `3GSO` magic are checked as a surface tile and fail with 981), and every code from 1051 to 1057 must have a file. Every case of
+//! the same bytes (a version 2 tile without agitation re-encodes as the
+//! version 1 tile it reads as). Every file in `invalid/index.json` must
+//! fail with its code under an overlay layer (under `gx_validate`, bytes
+//! without the `3GSO` magic are checked as a surface tile and fail with
+//! 981), and every code from 1051 to 1057, 1081, and 1082 must have a
+//! file. Every case of
 //! `layer/index.json` must give its code through [`validate_for_layer`] and
 //! `gx_validate_layer`, and codes 1058 and 1059 must each have a case.
 
@@ -71,7 +74,8 @@ fn ffi_layer(key: &str, bytes: &[u8], overlay: bool) -> i32 {
 fn valid_tiles() {
     let index = read_json("valid/index.json");
     let tiles = index["tiles"].as_object().unwrap();
-    assert!(tiles.len() >= 4);
+    assert!(tiles.len() >= 8);
+    let mut agitation = 0;
     for (file, want) in tiles {
         let key = want["key"].as_str().unwrap();
         let bytes = read(&format!("valid/{file}"));
@@ -87,10 +91,17 @@ fn valid_tiles() {
                 } else {
                     Compression::None
                 };
-                assert_eq!(overlay::encode(&t, c), bytes, "{file}");
+                let mut want = bytes.clone();
+                if t.agitation.is_none() {
+                    want[4] = 1;
+                } else {
+                    agitation += 1;
+                }
+                assert_eq!(overlay::encode(&t, c), want, "{file}");
             }
         }
     }
+    assert!(agitation >= 3);
 }
 
 #[test]
@@ -116,7 +127,7 @@ fn invalid_tiles() {
         );
         seen.insert(code);
     }
-    assert_eq!(seen, (1051..=1057).collect());
+    assert_eq!(seen, (1051..=1057).chain([1081, 1082]).collect());
 }
 
 #[test]

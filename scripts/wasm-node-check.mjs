@@ -214,7 +214,7 @@ for (const [file, want] of Object.entries(ovInvalid.vectors)) {
   const got = code(() => gx.validate_layer(ovInvalid.key, bin(`overlay/invalid/${file}`), true));
   check(got === want, `overlay ${file}: ${got}`);
 }
-for (let c = 1051; c <= 1057; c++) {
+for (const c of [1051, 1052, 1053, 1054, 1055, 1056, 1057, 1081, 1082]) {
   check(Object.values(ovInvalid.vectors).includes(c), `overlay vector for code ${c}`);
 }
 for (const [file, c] of Object.entries(json("overlay/layer/index.json").cases)) {

@@ -64,6 +64,19 @@
 //! time in seconds (section 13.4). The parent values are the parent tile's,
 //! at level 0 the tile's own. An empty tile is the 48-byte header alone
 //! with EMPTY set and every other field 0 (section 13.5).
+//!
+//! # Evaluation (shared by every renderer build)
+//!
+//! `rendering.md` section 7 items 9 to 12 and section 6 rule 5: the
+//! renderer builds call these, and none of the per-vertex ones allocates.
+//!
+//! - Rhythms (section 13.4): [`rhythm_phases`] once per tile and moment,
+//!   [`rhythm_grid`] and [`parent_rhythm_grid`] for the offsets at the
+//!   stored vertices, [`rhythm_at`] and [`parent_rhythm_at`] for the
+//!   bilinear offset at any vertex.
+//! - The stack (section 13.1): [`below`], [`thickness`], [`present`].
+//! - Clarity (section 13.3, `rendering.md` items 10 and 11):
+//!   [`extinction`], [`transmittance`], [`hides`], [`mirror_reflectance`].
 
 use crate::error::{codes, ValidationError};
 use crate::key::SurfaceKey;
@@ -638,6 +651,192 @@ pub fn decode(key: &SurfaceKey, bytes: &[u8]) -> Result<Sheet, ValidationError> 
     })))
 }
 
+// Rhythms (section 13.4).
+
+/// The `(cos, sin)` of each rhythm's phase at time `t_seconds` (section
+/// 13.4): `(cos(w_k t), sin(w_k t))` for the rate `w_k` of rhythm `k`, the
+/// product `w_k t` formed in `f64` and its cosine and sine taken with the
+/// library's deterministic math ([`crate::detmath`]), so every build gets
+/// the same bits. `t_seconds` is the layer's span time at the moment drawn.
+/// Entries past `rates.len()` are `(0, 0)`. Called once per tile and
+/// moment, not per vertex.
+///
+/// # Panics
+///
+/// Panics if there are more than [`MAX_RHYTHMS`] rates.
+pub fn rhythm_phases(rates: &[f64], t_seconds: f64) -> [(f64, f64); MAX_RHYTHMS] {
+    assert!(rates.len() <= MAX_RHYTHMS);
+    let mut out = [(0.0, 0.0); MAX_RHYTHMS];
+    for (o, &w) in out.iter_mut().zip(rates) {
+        let x = w * t_seconds;
+        *o = (crate::detmath::cos(x), crate::detmath::sin(x));
+    }
+    out
+}
+
+/// Sums `a_k c_k + b_k s_k` over the rhythms at each stored vertex, in
+/// `f64`, rounded once to `f32`.
+fn sum_rhythms<const N: usize>(terms: &[RhythmTerms], phases: &[(f64, f64)]) -> [f32; N] {
+    assert!(phases.len() >= terms.len(), "a phase for every rhythm");
+    let mut out = [0.0f32; N];
+    for (n, o) in out.iter_mut().enumerate() {
+        let mut sum = 0.0f64;
+        for (t, &(c, s)) in terms.iter().zip(phases) {
+            sum += f64::from(t.cos[n]) * c + f64::from(t.sin[n]) * s;
+        }
+        *o = sum as f32;
+    }
+    out
+}
+
+/// The offset of the top from its stored height, meters, at the tile's
+/// stored rhythm vertices `(8p, 8q)`, `p, q` in 0 to 8, row major with `q`
+/// outer, for the phases of [`rhythm_phases`] (section 13.4). 0 everywhere
+/// for a tile without rhythms. [`rhythm_at`] interpolates it to any vertex.
+///
+/// # Panics
+///
+/// Panics if `phases` has fewer entries than the tile has rhythms.
+pub fn rhythm_grid(tile: &SheetTile, phases: &[(f64, f64)]) -> [f32; RHYTHM_COUNT] {
+    sum_rhythms(&tile.rhythm_terms, phases)
+}
+
+/// The parent top's offset, meters, at this tile's vertices `(16p, 16q)`,
+/// `p, q` in 0 to 4, from the parent rhythm terms, for the morph (section
+/// 13.4, `rendering.md` section 7 item 12). [`parent_rhythm_at`]
+/// interpolates it to any vertex.
+///
+/// # Panics
+///
+/// Panics if `phases` has fewer entries than the tile has rhythms.
+pub fn parent_rhythm_grid(tile: &SheetTile, phases: &[(f64, f64)]) -> [f32; PARENT_RHYTHM_COUNT] {
+    sum_rhythms(&tile.parent_rhythm_terms, phases)
+}
+
+/// Bilinear interpolation on a grid of `SIDE` stored values per side, one
+/// every `STEP` vertices. Exact at the stored vertices, and along a tile
+/// edge it depends only on the two stored values of that edge.
+fn bilinear<const SIDE: usize, const STEP: u32>(grid: &[f32], i: u32, j: u32) -> f32 {
+    let last = (SIDE - 2) as u32;
+    let p = (i / STEP).min(last);
+    let q = (j / STEP).min(last);
+    let step = STEP as f32;
+    let fx = (i - p * STEP) as f32 / step;
+    let fy = (j - q * STEP) as f32 / step;
+    let n = p as usize + SIDE * q as usize;
+    let (g00, g10, g01, g11) = (grid[n], grid[n + 1], grid[n + SIDE], grid[n + SIDE + 1]);
+    let row0 = (1.0 - fx) * g00 + fx * g10;
+    let row1 = (1.0 - fx) * g01 + fx * g11;
+    (1.0 - fy) * row0 + fy * row1
+}
+
+/// The rhythm offset, meters, at vertex `(i, j)`, `i, j` in 0 to 64:
+/// bilinear in `i` and `j` between the four stored vertices `(8p, 8q)`
+/// around it (section 13.4), exact at the stored vertices. Two tiles built
+/// from one function give equal offsets on their shared edge. No
+/// allocation.
+///
+/// # Panics
+///
+/// Panics if `i` or `j` is above 64.
+pub fn rhythm_at(grid: &[f32; RHYTHM_COUNT], i: u32, j: u32) -> f32 {
+    assert!(i <= 64 && j <= 64);
+    bilinear::<RHYTHM_SIDE, { RHYTHM_STEP as u32 }>(grid, i, j)
+}
+
+/// The parent's rhythm offset, meters, at this tile's vertex `(i, j)`, `i,
+/// j` in 0 to 64: bilinear between the stored vertices `(16p, 16q)` around
+/// it, as [`rhythm_at`] is between `(8p, 8q)` (section 13.4).
+///
+/// # Panics
+///
+/// Panics if `i` or `j` is above 64.
+pub fn parent_rhythm_at(grid: &[f32; PARENT_RHYTHM_COUNT], i: u32, j: u32) -> f32 {
+    assert!(i <= 64 && j <= 64);
+    bilinear::<PARENT_RHYTHM_SIDE, { PARENT_RHYTHM_STEP as u32 }>(grid, i, j)
+}
+
+// The stack (section 13.1).
+
+/// What is below a sheet at a vertex (section 13.1): the highest of the
+/// base surface's height and the tops of the earlier sheets, in layer
+/// order, that are present there. Each earlier sheet is `(present, top)`.
+/// Heights are meters above the reference ellipsoid.
+pub fn below(base_height: f32, earlier_tops: &[(bool, f32)]) -> f32 {
+    earlier_tops
+        .iter()
+        .filter(|&&(present, _)| present)
+        .fold(base_height, |h, &(_, top)| h.max(top))
+}
+
+/// A sheet's thickness at a vertex, meters (section 13.1): its top minus
+/// what is below it ([`below`]), or 0 where it is not present or its top is
+/// not above what is below it.
+pub fn thickness(top: f32, below: f32, present: bool) -> f32 {
+    if present && top > below {
+        top - below
+    } else {
+        0.0
+    }
+}
+
+/// True when a stored presence value means the sheet is present (section
+/// 13.3): `presence / 255` is at least one half, that is a value of 128 or
+/// more.
+pub fn present(presence: u8) -> bool {
+    u16::from(presence) * 2 >= 255
+}
+
+// Clarity (section 13.3, `rendering.md` section 7 items 10 and 11).
+
+/// `ln 10`.
+const LN_10: f64 = core::f64::consts::LN_10;
+
+/// `10^x` with the library's deterministic math.
+fn pow10(x: f64) -> f64 {
+    crate::detmath::exp(x * LN_10)
+}
+
+/// The extinction of light inside a sheet's matter, per meter, for one
+/// band's clarity code `v` (section 13.3): 0 for `v = 0`, otherwise
+/// `10^((v - 160) / 32)`.
+pub fn extinction(code: u8) -> f32 {
+    if code == 0 {
+        0.0
+    } else {
+        pow10((f64::from(code) - 160.0) / 32.0) as f32
+    }
+}
+
+/// The fraction of light that crosses a length `length` meters of matter of
+/// extinction `extinction` per meter: `T(s) = exp(-k s)` (`rendering.md`
+/// section 7 item 10).
+pub fn transmittance(extinction: f32, length: f32) -> f32 {
+    crate::detmath::exp(-f64::from(extinction) * f64::from(length)) as f32
+}
+
+/// The transmittance below which a sheet hides what is below it:
+/// `2^-16` (`rendering.md` section 7 item 11).
+pub const HIDING_TRANSMITTANCE: f32 = 1.0 / 65536.0;
+
+/// True when a sheet `thickness` meters thick, with these extinctions per
+/// band, lets through less than [`HIDING_TRANSMITTANCE`] of the light in
+/// every band (`rendering.md` section 7 item 11): what is below it there
+/// need not be drawn.
+pub fn hides(extinction: [f32; 3], thickness: f32) -> bool {
+    extinction
+        .iter()
+        .all(|&k| transmittance(k, thickness) < HIDING_TRANSMITTANCE)
+}
+
+/// The mirror reflectance of a sheet's top at normal incidence,
+/// `((r - 1) / (r + 1))^2` for the refractive index `r` (`rendering.md`
+/// section 7 item 10).
+pub fn mirror_reflectance(refractive_index: f32) -> f32 {
+    let f = (refractive_index - 1.0) / (refractive_index + 1.0);
+    f * f
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -779,5 +978,186 @@ mod tests {
             m[at + 3 * usize::from(at >= 32)] = 1;
             assert_eq!(code(&m), codes::SHEET_EMPTY_INVALID, "{at}");
         }
+    }
+
+    /// Rhythm terms sampled from `f` at the global vertices of tile
+    /// `(x, y)`: own terms every 8 vertices, parent terms every 16.
+    fn sampled(x: u32, y: u32, f: &dyn Fn(f64, f64, usize) -> (f32, f32)) -> SheetTile {
+        let mut t = tile(2);
+        for (r, (own, parent)) in t
+            .rhythm_terms
+            .iter_mut()
+            .zip(t.parent_rhythm_terms.iter_mut())
+            .enumerate()
+        {
+            for (side, step, terms) in [
+                (RHYTHM_SIDE, RHYTHM_STEP, own),
+                (PARENT_RHYTHM_SIDE, PARENT_RHYTHM_STEP, parent),
+            ] {
+                for q in 0..side {
+                    for p in 0..side {
+                        let gi = f64::from(x * 64) + (p * step) as f64;
+                        let gj = f64::from(y * 64) + (q * step) as f64;
+                        let (a, b) = f(gi, gj, r);
+                        terms.cos[p + side * q] = a;
+                        terms.sin[p + side * q] = b;
+                    }
+                }
+            }
+        }
+        t
+    }
+
+    fn wavy(i: f64, j: f64, r: usize) -> (f32, f32) {
+        let r = r as f64 + 1.0;
+        (
+            (0.37 * i - 0.11 * j * r + 0.013 * i * j / r) as f32 * 0.01,
+            (1.0 + 0.5 * j - 0.29 * i * r) as f32 * 0.003,
+        )
+    }
+
+    #[test]
+    fn no_rhythms_give_zero() {
+        let t = tile(0);
+        let phases = rhythm_phases(&t.rhythm_rates, 12345.5);
+        assert_eq!(rhythm_grid(&t, &phases), [0.0; RHYTHM_COUNT]);
+        assert_eq!(parent_rhythm_grid(&t, &phases), [0.0; PARENT_RHYTHM_COUNT]);
+        assert_eq!(rhythm_at(&[0.0; RHYTHM_COUNT], 13, 64), 0.0);
+    }
+
+    #[test]
+    fn one_rhythm_traces_its_period() {
+        let mut t = tile(1);
+        let w = 0.25;
+        t.rhythm_rates = vec![w];
+        t.rhythm_terms[0].cos = vec![2.0; RHYTHM_COUNT];
+        t.rhythm_terms[0].sin = vec![0.5; RHYTHM_COUNT];
+        let period = 2.0 * core::f64::consts::PI / w;
+        for step in 0..=16 {
+            let tt = period * f64::from(step) / 16.0;
+            let phases = rhythm_phases(&t.rhythm_rates, tt);
+            let (c, s) = phases[0];
+            assert!((c - (w * tt).cos()).abs() < 1e-12, "{step}");
+            assert!((s - (w * tt).sin()).abs() < 1e-12, "{step}");
+            assert_eq!(phases[1], (0.0, 0.0));
+            let want = (2.0 * c + 0.5 * s) as f32;
+            let grid = rhythm_grid(&t, &phases);
+            assert!(grid.iter().all(|&g| g == want));
+            assert_eq!(rhythm_at(&grid, 5, 61), want);
+        }
+        let start = rhythm_phases(&t.rhythm_rates, 0.0)[0];
+        assert_eq!(start, (1.0, 0.0));
+        let late = rhythm_phases(&t.rhythm_rates, 3.0 * period)[0];
+        assert!((late.0 - 1.0).abs() < 1e-12 && late.1.abs() < 1e-12);
+        assert_eq!(
+            rhythm_phases(&t.rhythm_rates, 1.7e9),
+            rhythm_phases(&[w], 1.7e9)
+        );
+    }
+
+    #[test]
+    fn stored_vertices_are_exact() {
+        let t = sampled(3, 5, &wavy);
+        let phases = rhythm_phases(&t.rhythm_rates, 77.0);
+        let grid = rhythm_grid(&t, &phases);
+        let parent = parent_rhythm_grid(&t, &phases);
+        for q in 0..RHYTHM_SIDE {
+            for p in 0..RHYTHM_SIDE {
+                let (i, j) = ((p * RHYTHM_STEP) as u32, (q * RHYTHM_STEP) as u32);
+                assert_eq!(rhythm_at(&grid, i, j), grid[p + RHYTHM_SIDE * q]);
+            }
+        }
+        for q in 0..PARENT_RHYTHM_SIDE {
+            for p in 0..PARENT_RHYTHM_SIDE {
+                let (i, j) = ((p * 16) as u32, (q * 16) as u32);
+                let want = parent[p + PARENT_RHYTHM_SIDE * q];
+                assert_eq!(parent_rhythm_at(&parent, i, j), want);
+            }
+        }
+        // Halfway between two stored vertices is their mean.
+        let mid = rhythm_at(&grid, 4, 0);
+        assert!((mid - 0.5 * (grid[0] + grid[1])).abs() <= 1e-6 * grid[1].abs().max(1.0));
+    }
+
+    #[test]
+    fn shared_edges_agree() {
+        let phases = rhythm_phases(&[0.001, 0.002], 4321.0);
+        let a = sampled(3, 5, &wavy);
+        let right = sampled(4, 5, &wavy);
+        let up = sampled(3, 6, &wavy);
+        let (ga, gr, gu) = (
+            rhythm_grid(&a, &phases),
+            rhythm_grid(&right, &phases),
+            rhythm_grid(&up, &phases),
+        );
+        let (pa, pr, pu) = (
+            parent_rhythm_grid(&a, &phases),
+            parent_rhythm_grid(&right, &phases),
+            parent_rhythm_grid(&up, &phases),
+        );
+        for v in 0..=64 {
+            assert_eq!(rhythm_at(&ga, 64, v), rhythm_at(&gr, 0, v), "{v}");
+            assert_eq!(rhythm_at(&ga, v, 64), rhythm_at(&gu, v, 0), "{v}");
+            assert_eq!(parent_rhythm_at(&pa, 64, v), parent_rhythm_at(&pr, 0, v));
+            assert_eq!(parent_rhythm_at(&pa, v, 64), parent_rhythm_at(&pu, v, 0));
+        }
+    }
+
+    #[test]
+    fn the_stack() {
+        // One sheet over the base.
+        let b = below(10.0, &[]);
+        assert_eq!(b, 10.0);
+        assert_eq!(thickness(12.5, b, true), 2.5);
+        assert_eq!(thickness(12.5, b, false), 0.0);
+        // A top under the base: no matter.
+        assert_eq!(thickness(9.0, b, true), 0.0);
+        assert_eq!(thickness(10.0, b, true), 0.0);
+        // Two sheets: the second lies on the first.
+        let b2 = below(10.0, &[(true, 12.5)]);
+        assert_eq!(b2, 12.5);
+        assert_eq!(thickness(14.0, b2, true), 1.5);
+        // A hole in the first: the second lies on the base.
+        let hole = below(10.0, &[(false, 12.5)]);
+        assert_eq!(hole, 10.0);
+        assert_eq!(thickness(14.0, hole, true), 4.0);
+        // Three sheets, the second under the base and the first.
+        let b3 = below(10.0, &[(true, 12.5), (true, 8.0)]);
+        assert_eq!(b3, 12.5);
+        assert_eq!(thickness(13.0, b3, true), 0.5);
+        let b3 = below(10.0, &[(true, 9.0), (true, 11.0)]);
+        assert_eq!(b3, 11.0);
+        assert_eq!(thickness(10.5, b3, true), 0.0);
+        // Presence: at least one half.
+        assert!(!present(0) && !present(127));
+        assert!(present(128) && present(255));
+    }
+
+    #[test]
+    fn clarity() {
+        assert_eq!(extinction(0), 0.0);
+        assert_eq!(extinction(160), 1.0);
+        let lo = extinction(1);
+        assert!((lo / 10f32.powf(-159.0 / 32.0) - 1.0).abs() < 1e-6, "{lo}");
+        let hi = extinction(255);
+        assert!((hi / 10f32.powf(95.0 / 32.0) - 1.0).abs() < 1e-6, "{hi}");
+        assert!((extinction(192) - 10.0).abs() < 1e-5);
+        assert_eq!(transmittance(0.0, 1.0e6), 1.0);
+        assert_eq!(transmittance(3.0, 0.0), 1.0);
+        assert!((transmittance(2.0, 0.5) - (-1.0f32).exp()).abs() < 1e-7);
+        // Code 0 lets everything through, whatever the thickness.
+        assert!(!hides([0.0; 3], 1.0e9));
+        // An opaque code: two centimeters hide, one does not.
+        assert!(hides([extinction(255); 3], 0.02));
+        assert!(!hides([extinction(255); 3], 0.01));
+        // One clear band is enough to see through.
+        assert!(!hides([extinction(255), extinction(255), 0.0], 1.0e3));
+        // The limit: k d = 16 ln 2 lets through exactly 2^-16.
+        let d = 16.0 * core::f32::consts::LN_2;
+        assert!(!hides([1.0; 3], d * 0.999));
+        assert!(hides([1.0; 3], d * 1.001));
+        assert_eq!(mirror_reflectance(1.0), 0.0);
+        assert!((mirror_reflectance(1.5) - 0.04).abs() < 1e-7);
+        assert!((mirror_reflectance(3.0) - 0.25).abs() < 1e-7);
     }
 }
