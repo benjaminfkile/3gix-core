@@ -25,8 +25,8 @@ use gx_core::matter::{self, Compression, Section};
 use gx_core::overlay;
 use gx_core::registry::{self, Registry};
 use gx_core::sheet::{
-    self, SheetTile, State, BLOCK_FIXED_LEN, HEADER_LEN, PARENT_COUNT, PARENT_TOP_COUNT, RATE_LEN,
-    TOP_COUNT, VERTEX_COUNT,
+    self, RhythmTerms, SheetTile, State, BLOCK_FIXED_LEN, HEADER_LEN, PARENT_COUNT,
+    PARENT_RHYTHM_COUNT, PARENT_TOP_COUNT, RATE_LEN, RHYTHM_COUNT, TOP_COUNT, VERTEX_COUNT,
 };
 use gx_core::surface;
 use gx_core::units::Meters;
@@ -50,8 +50,8 @@ fn tile(rhythms: usize) -> SheetTile {
         } else {
             State::Fluid
         },
-        density: 1500.0 - 25.0 * rhythms as f64,
-        refractive_index: 1.0 + 0.0625 * rhythms as f64,
+        density: 1500.0 - 25.0 * rhythms as f32,
+        refractive_index: 1.0 + 0.0625 * rhythms as f32,
         rhythm_rates: (0..rhythms).map(|k| 0.0005 * (k + 1) as f64).collect(),
         top: (0..TOP_COUNT)
             .map(|i| (i % 89) as f32 * 0.5 - 4.0)
@@ -64,18 +64,22 @@ fn tile(rhythms: usize) -> SheetTile {
         albedo: (0..VERTEX_COUNT)
             .map(|i| [(i % 233) as u8, (i % 229) as u8, (i % 227) as u8])
             .collect(),
-        clarity: (0..VERTEX_COUNT).map(|i| (i % 191) as u8).collect(),
+        clarity: (0..VERTEX_COUNT)
+            .map(|i| [(i % 191) as u8, (i % 181) as u8, (i % 173) as u8])
+            .collect(),
         roughness: (0..VERTEX_COUNT).map(|i| (i % 61) as u8).collect(),
         temperature: (0..VERTEX_COUNT).map(|i| 180.0 + (i % 50) as f32).collect(),
         rhythm_terms: (0..rhythms)
-            .map(|k| {
-                (0..VERTEX_COUNT)
-                    .map(|i| [(i % 13) as f32 * 0.125, -(k as f32) * 0.5])
-                    .collect()
+            .map(|k| RhythmTerms {
+                cos: (0..RHYTHM_COUNT).map(|i| (i % 13) as f32 * 0.125).collect(),
+                sin: vec![-(k as f32) * 0.5; RHYTHM_COUNT],
             })
             .collect(),
         parent_rhythm_terms: (0..rhythms)
-            .map(|k| vec![[0.75, k as f32 * 0.25]; PARENT_COUNT])
+            .map(|k| RhythmTerms {
+                cos: vec![0.75; PARENT_RHYTHM_COUNT],
+                sin: vec![k as f32 * 0.25; PARENT_RHYTHM_COUNT],
+            })
             .collect(),
     }
 }
@@ -145,23 +149,27 @@ fn invalid() -> Vec<File> {
         b[6] |= 2
     });
     add("empty-density", codes::SHEET_EMPTY_INVALID, &empty, &|b| {
-        put(b, 32, &1.0f64.to_le_bytes())
+        put(b, 32, &1.0f32.to_le_bytes())
     });
-    add("state", codes::SHEET_STATE, &raw, &|b| b[18] = 2);
+    add("empty-state", codes::SHEET_EMPTY_INVALID, &empty, &|b| {
+        b[18] = 1
+    });
+    add("state-zero", codes::SHEET_STATE, &raw, &|b| b[18] = 0);
+    add("state-3", codes::SHEET_STATE, &raw, &|b| b[18] = 3);
     add("rhythm-count", codes::SHEET_RHYTHM_COUNT, &raw, &|b| {
         b[19] = 17
     });
     add("density-zero", codes::SHEET_DENSITY, &raw, &|b| {
-        put(b, 32, &0.0f64.to_le_bytes())
+        put(b, 32, &0.0f32.to_le_bytes())
     });
     add("density-nan", codes::SHEET_DENSITY, &raw, &|b| {
-        put(b, 32, &f64::NAN.to_le_bytes())
+        put(b, 32, &f32::NAN.to_le_bytes())
     });
     add(
         "refractive-index-below-1",
         codes::SHEET_REFRACTIVE_INDEX,
         &raw,
-        &|b| put(b, 40, &0.75f64.to_le_bytes()),
+        &|b| put(b, 36, &0.75f32.to_le_bytes()),
     );
     add("rhythm-rate-zero", codes::SHEET_RHYTHM_RATE, &raw, &|b| {
         put(b, HEADER_LEN, &0.0f64.to_le_bytes())
@@ -172,8 +180,17 @@ fn invalid() -> Vec<File> {
         &zstd,
         &|b| put(b, HEADER_LEN + RATE_LEN, &f64::INFINITY.to_le_bytes()),
     );
+    add("rhythm-rates-equal", codes::SHEET_RHYTHM_RATE, &raw, &|b| {
+        put(b, HEADER_LEN + RATE_LEN, &0.0005f64.to_le_bytes())
+    });
+    add(
+        "rhythm-rates-descending",
+        codes::SHEET_RHYTHM_RATE,
+        &zstd,
+        &|b| put(b, HEADER_LEN, &0.25f64.to_le_bytes()),
+    );
     add("block-len", codes::SHEET_BLOCK_LENGTH, &raw, &|b| {
-        b[48] ^= 1
+        b[40] ^= 1
     });
     add("block-short", codes::SHEET_BLOCK_LENGTH, &raw, &|b| {
         b.pop();
@@ -202,6 +219,15 @@ fn invalid() -> Vec<File> {
     add("rhythm-term-nan", codes::SHEET_RHYTHM_TERM, &raw, &|b| {
         put(b, block + BLOCK_FIXED_LEN + 4, &f32::NAN.to_le_bytes())
     });
+    add(
+        "rhythm-sine-term-infinite",
+        codes::SHEET_RHYTHM_TERM,
+        &raw,
+        &|b| {
+            let at = block + BLOCK_FIXED_LEN + 4 * RHYTHM_COUNT + 8;
+            put(b, at, &f32::NEG_INFINITY.to_le_bytes())
+        },
+    );
     add(
         "parent-rhythm-term-infinite",
         codes::SHEET_RHYTHM_TERM,
