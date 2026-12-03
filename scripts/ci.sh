@@ -51,6 +51,7 @@ diff -r target/conformance-check/module-v2 conformance/module-v2
 diff -r target/conformance-check/module-frame conformance/module-frame
 diff -r target/conformance-check/overlay conformance/overlay
 diff -r target/conformance-check/module-overlay conformance/module-overlay
+diff -r target/conformance-check/sheet conformance/sheet
 
 step "5. cargo build wasm32"
 cargo build -p gx-core --release --target wasm32-unknown-unknown
@@ -59,7 +60,7 @@ step "6. wasm-pack build"
 wasm-pack build crates/gx-core --release --target web --out-dir ../../target/wasm-pkg
 
 step "6b. wasm exports in the generated TypeScript declarations"
-for f in format_version validate validate_layer decode_chunk_mass section_address manifest_validate \
+for f in format_version validate validate_layer validate_kind decode_chunk_mass section_address manifest_validate \
     epochs_validate epochs_manifest \
     layer_identity section_address_v2 frames_slot_value inputs_sha256 \
     input_span_index input_list_validate \
@@ -112,7 +113,8 @@ LD_LIBRARY_PATH=target/release target/abi-check/abi_check \
     conformance/frame-record/valid/j2.bin \
     conformance/frame-record/valid/disagrees-mass.bin \
     conformance/overlay/valid/zstd.bin \
-    conformance/overlay/layer/surface-under-overlay.bin
+    conformance/overlay/layer/surface-under-overlay.bin \
+    conformance/sheet/valid/rhythms-2-zstd.bin
 
 step "12. example modules for wasm32"
 cargo build -p gx-module-test -p gx-module-frame -p gx-module-reader -p gx-module-overlay \

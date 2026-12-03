@@ -1,0 +1,84 @@
+{
+  "cases": {
+    "cell-under-plain.bin": {
+      "code": 0,
+      "key": "7-1-0-1-0",
+      "kind": 0
+    },
+    "empty-cell.bin": {
+      "code": 0,
+      "key": "7-1-0-1-0",
+      "kind": 2
+    },
+    "empty-frame-record.bin": {
+      "code": 0,
+      "key": "frame-7",
+      "kind": 2
+    },
+    "empty-registry.bin": {
+      "code": 0,
+      "key": "registry",
+      "kind": 2
+    },
+    "frame-record-under-sheet.bin": {
+      "code": 1076,
+      "key": "frame-7",
+      "kind": 2
+    },
+    "overlay-under-sheet.bin": {
+      "code": 1076,
+      "key": "s-7-2-3-5-6",
+      "kind": 2
+    },
+    "registry-under-sheet.bin": {
+      "code": 1076,
+      "key": "registry",
+      "kind": 2
+    },
+    "section-under-sheet.bin": {
+      "code": 1076,
+      "key": "1-0-0-0-0",
+      "kind": 2
+    },
+    "sheet-empty-under-overlay.bin": {
+      "code": 1077,
+      "key": "s-7-2-3-5-6",
+      "kind": 1
+    },
+    "sheet-empty-under-plain.bin": {
+      "code": 1077,
+      "key": "s-7-2-3-5-6",
+      "kind": 0
+    },
+    "sheet-empty.bin": {
+      "code": 0,
+      "key": "s-7-2-3-5-6",
+      "kind": 2
+    },
+    "sheet-tile.bin": {
+      "code": 0,
+      "key": "s-7-2-3-5-6",
+      "kind": 2
+    },
+    "sheet-under-overlay.bin": {
+      "code": 1077,
+      "key": "s-7-2-3-5-6",
+      "kind": 1
+    },
+    "sheet-under-plain.bin": {
+      "code": 1077,
+      "key": "s-7-2-3-5-6",
+      "kind": 0
+    },
+    "surface-under-plain.bin": {
+      "code": 0,
+      "key": "s-7-2-3-5-6",
+      "kind": 0
+    },
+    "surface-under-sheet.bin": {
+      "code": 1076,
+      "key": "s-7-2-3-5-6",
+      "kind": 2
+    }
+  }
+}

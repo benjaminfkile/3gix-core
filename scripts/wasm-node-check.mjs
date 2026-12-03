@@ -5,7 +5,8 @@
 // inputs hash, universe time bit patterns from wall-clock milliseconds and
 // back, source manifest validation, epoch index validation and the epoch
 // rule cases, frame record validation under `frame-` keys, overlay tile
-// validation and the layer-aware check (`validate_layer`), matter format version 3 validation
+// validation and the layer-aware check (`validate_layer`), sheet tile
+// validation and the layer kinds (`validate_kind`), matter format version 3 validation
 // (every valid and invalid matter vector, and the mass of the matter
 // container), registry format version 2 validation, the integrator's state bytes for the integrate vectors, and
 // the retarded state bytes for the light vectors.
@@ -219,6 +220,29 @@ for (let c = 1051; c <= 1057; c++) {
 for (const [file, c] of Object.entries(json("overlay/layer/index.json").cases)) {
   const got = code(() => gx.validate_layer(c.key, bin(`overlay/layer/${file}`), c.overlay));
   check(got === c.code, `overlay layer ${file}: ${got}, want ${c.code}`);
+}
+
+const shValid = json("sheet/valid/index.json");
+for (const [file, want] of Object.entries(shValid.tiles)) {
+  const b = bin(`sheet/valid/${file}`);
+  check(code(() => gx.validate(want.key, b)) === 0, `sheet ${file}`);
+  check(code(() => gx.validate_kind(want.key, b, 2)) === 0, `sheet ${file} under a sheet layer`);
+}
+const shInvalid = json("sheet/invalid/index.json");
+for (const [file, want] of Object.entries(shInvalid.vectors)) {
+  const got = code(() => gx.validate_kind(shInvalid.key, bin(`sheet/invalid/${file}`), 2));
+  check(got === want, `sheet ${file}: ${got}`);
+}
+for (let c = 1061; c <= 1075; c++) {
+  check(Object.values(shInvalid.vectors).includes(c), `sheet vector for code ${c}`);
+}
+for (const [file, c] of Object.entries(json("sheet/layer/index.json").cases)) {
+  const got = code(() => gx.validate_kind(c.key, bin(`sheet/layer/${file}`), c.kind));
+  check(got === c.code, `sheet layer ${file}: ${got}, want ${c.code}`);
+}
+{
+  const got = code(() => gx.validate_kind(shInvalid.key, bin("sheet/valid/empty.bin"), 3));
+  check(got === 1078, `sheet layer kind 3: ${got}`);
 }
 
 check(gx.format_version() === 3, `format_version is ${gx.format_version()}`);
