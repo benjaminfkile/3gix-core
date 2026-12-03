@@ -31,6 +31,7 @@
 //! | 1041 to 1049 | identities, address version 2, and the input span rule (`client-compute.md` sections 3, 10.3, and 10.5) |
 //! | 1051 to 1059 | overlay tiles and the layer-aware check (`matter-format.md` section 12, `client-compute.md` section 2.2) |
 //! | 1061 to 1079 | sheet tiles and the layer kinds (`matter-format.md` section 13, `client-compute.md` section 2.2) |
+//! | 1081 to 1089 | overlay tiles version 2, agitation (`matter-format.md` sections 12.2 and 12.5) |
 //!
 //! The full table with the check order lives in `docs/errors.md`. A code
 //! never changes meaning once published. New rules get new codes.
@@ -568,9 +569,11 @@ pub mod codes {
         OVERLAY_TOO_SHORT = 1051;
         /// The magic is not `3GSO`.
         OVERLAY_BAD_MAGIC = 1052;
-        /// `format_version` is not 1.
+        /// `format_version` is not 1 or 2.
         OVERLAY_BAD_VERSION = 1053;
-        /// A reserved field or an unknown flag bit is set.
+        /// A reserved field or an unknown flag bit is set: in version 1
+        /// every bit but EMPTY and ZSTD, in version 2 every bit but EMPTY,
+        /// ZSTD, AGITATION, and AGITATION_ONLY.
         OVERLAY_RESERVED_NONZERO = 1054;
         /// `frame_id`, `face`, `level`, `x`, or `y` differs from the key.
         OVERLAY_KEY_MISMATCH = 1055;
@@ -638,6 +641,14 @@ pub mod codes {
         /// The C ABI or the WebAssembly binding was given a layer kind other
         /// than 0 (plain), 1 (overlay), or 2 (sheet).
         LAYER_KIND_UNKNOWN = 1078;
+
+        // 1081 to 1089: overlay tiles version 2, agitation
+        // (`matter-format.md` sections 12.2 and 12.5). Checked by `overlay`.
+
+        /// A version 2 overlay tile has AGITATION_ONLY without AGITATION.
+        OVERLAY_AGITATION_ONLY_ALONE = 1081;
+        /// A version 2 overlay tile has AGITATION with EMPTY.
+        OVERLAY_AGITATION_EMPTY = 1082;
     }
 }
 

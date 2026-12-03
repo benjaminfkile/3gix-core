@@ -360,13 +360,22 @@ Checked by `overlay` in this order, then by `validate::validate_for_layer`. Unde
 |---|---|
 | 1051 | Fewer than the 32 header bytes. |
 | 1052 | The magic is not `3GSO`. |
-| 1053 | `format_version` is not 1. |
-| 1054 | A reserved field or a flag bit other than EMPTY and ZSTD is set. |
+| 1053 | `format_version` is not 1 or 2. |
+| 1054 | A reserved field is set, or a flag bit other than EMPTY and ZSTD in version 1, or other than EMPTY, ZSTD, AGITATION, and AGITATION_ONLY in version 2. |
 | 1055 | `frame_id`, `face`, `level`, `x`, or `y` differs from the key. |
 | 1056 | An EMPTY tile has the ZSTD flag, a non-zero `block_len`, or bytes after the header. |
-| 1057 | `block_len` is not the block length (5 x 65^2 + 5 x 33^2 bytes), the bytes after the header are not the block, or the zstd frame is malformed or does not hold exactly the block. |
+| 1057 | `block_len` is not the block length (5 x 65^2 + 5 x 33^2 bytes, and 5 x 65^2 more with AGITATION), the bytes after the header are not the block, or the zstd frame is malformed or does not hold exactly the block. |
 | 1058 | Under an overlay layer: a surface tile (`3GSF`) under a surface key, or a valid matter section, registry, or frame record that is not empty. |
 | 1059 | Under any other layer: an overlay tile under a surface key. |
+
+## Overlay tiles version 2: agitation (`matter-format.md` sections 12.2 and 12.5)
+
+Checked by `overlay` after 1054 and before 1055.
+
+| Code | Rule |
+|---|---|
+| 1081 | A version 2 tile has AGITATION_ONLY without AGITATION. |
+| 1082 | A version 2 tile has AGITATION with EMPTY. |
 
 ## Sheet tiles and the layer kinds (`matter-format.md` section 13.6, `client-compute.md` section 2.2)
 
@@ -433,7 +442,7 @@ Declared in `include/gx_core.h` (`matter-format.md` section 7, `client-compute.m
 
 `conformance/frame-record/invalid/` holds at least one file for every code from 1021 to 1029, named `CODE-RULE.bin`; `index.json` gives the key every file is validated under (`frame-3`) and maps each file name to its code. `conformance/frame-record/valid/` holds a registry, valid records (a frame with moments, one with `j2`, the root, the empty record, and one whose mass differs from the registry), and `index.json` giving each record's key and its `gx_frame_record_agrees` result against the registry.
 
-`conformance/overlay/invalid/` holds at least one file for every code from 1051 to 1057, named `CODE-RULE.bin`, checked under an overlay layer (under `gx_validate` the bad magic file is a surface tile and fails with 981); `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/overlay/valid/` holds overlay tiles (uncompressed, compressed, empty, and one of the example overlay module) with `index.json` giving each key. `conformance/overlay/layer/` holds layer-aware cases for `gx_validate_layer`, each with its key, whether the layer is an overlay layer, and its code (0, 1058, or 1059). `conformance/module-overlay/` holds the example overlay module's cases.
+`conformance/overlay/invalid/` holds at least one file for every code from 1051 to 1057 and for 1081 and 1082, named `CODE-RULE.bin`, checked under an overlay layer (under `gx_validate` the bad magic file is a surface tile and fails with 981); `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/overlay/valid/` holds overlay tiles (uncompressed, compressed, empty, one of the example overlay module, and version 2 tiles with agitation, with agitation only, and without agitation) with `index.json` giving each key. `conformance/overlay/layer/` holds layer-aware cases for `gx_validate_layer`, each with its key, whether the layer is an overlay layer, and its code (0, 1058, or 1059). `conformance/module-overlay/` holds the example overlay module's cases.
 
 `conformance/sheet/invalid/` holds at least one file for every code from 1061 to 1075, named `CODE-RULE.bin`, checked under a sheet layer; `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/sheet/valid/` holds sheet tiles with no rhythms, 2 rhythms, and 16 rhythms, each uncompressed and compressed, and the empty tile, with `index.json` giving each key and rhythm count. `conformance/sheet/layer/` holds layer kind cases for `gx_validate_kind`, each with its key, its kind (0, 1, or 2), and its code (0, 1076, or 1077).
 

@@ -1,5 +1,14 @@
 {
   "tiles": {
+    "agitation-only.bin": {
+      "key": "s-7-2-3-5-6"
+    },
+    "agitation-raw.bin": {
+      "key": "s-7-2-3-5-6"
+    },
+    "agitation-zstd.bin": {
+      "key": "s-7-2-3-5-6"
+    },
     "empty.bin": {
       "key": "s-7-2-3-5-6"
     },
@@ -7,6 +16,9 @@
       "key": "s-7-0-0-0-0"
     },
     "raw.bin": {
+      "key": "s-7-2-3-5-6"
+    },
+    "version2-plain.bin": {
       "key": "s-7-2-3-5-6"
     },
     "zstd.bin": {

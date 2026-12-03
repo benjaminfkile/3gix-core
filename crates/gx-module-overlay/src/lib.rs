@@ -85,6 +85,7 @@ pub fn overlay_tile(key: &SurfaceKey) -> OverlayTile {
         parent_coverage: parent.iter().map(|v| v.0).collect(),
         parent_albedo: parent.iter().map(|v| v.1).collect(),
         parent_roughness: parent.iter().map(|v| v.2).collect(),
+        agitation: None,
     }
 }
 

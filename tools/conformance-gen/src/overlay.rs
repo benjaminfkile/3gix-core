@@ -3,9 +3,11 @@
 //! vectors, written under `module-overlay/` (`client-compute.md` section 4).
 //!
 //! - `valid/NAME.bin` is a valid overlay tile, compressed, uncompressed, or
-//!   empty. `valid/index.json` maps each file to the key it validates under.
+//!   empty, version 1 or version 2 (with agitation, with agitation only, or
+//!   without agitation). `valid/index.json` maps each file to the key it
+//!   validates under.
 //! - `invalid/CODE-RULE.bin` breaks exactly one rule of section 12.5
-//!   (codes 1051 to 1057) under an overlay layer (`gx_validate_layer` with
+//!   (codes 1051 to 1057, 1081, and 1082) under an overlay layer (`gx_validate_layer` with
 //!   `overlay` 1; under `gx_validate`, bytes without the `3GSO` magic are
 //!   checked as a surface tile). `invalid/index.json` gives the key every
 //!   file is validated under and maps each file name to its code.
@@ -24,7 +26,7 @@ use gx_core::frame_record::{self, FrameRecord};
 use gx_core::key::{CellKey, ChunkKey, SurfaceKey};
 use gx_core::matter::{self, Compression, Section};
 use gx_core::module_io::{encode_request, encode_tiles, ModuleRequest};
-use gx_core::overlay::{self, OverlayTile, PARENT_COUNT, VERTEX_COUNT};
+use gx_core::overlay::{self, AgitationChannels, OverlayTile, PARENT_COUNT, VERTEX_COUNT};
 use gx_core::registry::{self, Registry};
 use gx_core::sha256::{sha256, to_hex};
 use gx_core::surface;
@@ -53,14 +55,53 @@ fn tile() -> OverlayTile {
         parent_coverage: (0..PARENT_COUNT).map(|i| (i * 3 % 256) as u8).collect(),
         parent_albedo: vec![[30, 60, 90]; PARENT_COUNT],
         parent_roughness: vec![128; PARENT_COUNT],
+        agitation: None,
     }
+}
+
+fn agitated(only: bool) -> OverlayTile {
+    OverlayTile {
+        agitation: Some(Box::new(AgitationChannels {
+            only,
+            height: (0..VERTEX_COUNT).map(|i| (i * 5 % 256) as u8).collect(),
+            length: (0..VERTEX_COUNT).map(|i| (i * 11 % 256) as u8).collect(),
+            direction: (0..VERTEX_COUNT)
+                .map(|i| [(i % 256) as u8 as i8, (i * 3 % 256) as u8 as i8, -7])
+                .collect(),
+        })),
+        ..tile()
+    }
+}
+
+/// The bytes of `tile` without agitation written as version 2: valid, and
+/// read like the version 1 bytes.
+fn version2_plain() -> Vec<u8> {
+    let mut b = overlay::encode(&tile(), Compression::None);
+    b[4] = 2;
+    b
 }
 
 fn valid() -> Vec<File> {
     let level0 = SurfaceKey::new(7, 0, 0, 0, 0).expect("fixed key");
-    let files: [(&str, SurfaceKey, Vec<u8>); 4] = [
+    let files: [(&str, SurfaceKey, Vec<u8>); 8] = [
         ("raw", key(), overlay::encode(&tile(), Compression::None)),
         ("zstd", key(), overlay::encode(&tile(), Compression::Zstd)),
+        (
+            "agitation-raw",
+            key(),
+            overlay::encode(&agitated(false), Compression::None),
+        ),
+        (
+            "agitation-zstd",
+            key(),
+            overlay::encode(&agitated(false), Compression::Zstd),
+        ),
+        (
+            "agitation-only",
+            key(),
+            overlay::encode(&agitated(true), Compression::Zstd),
+        ),
+        ("version2-plain", key(), version2_plain()),
         ("empty", key(), overlay::encode_empty(&key())),
         (
             "module-level0",
@@ -89,6 +130,7 @@ fn invalid() -> Vec<File> {
     let raw = overlay::encode(&tile(), Compression::None);
     let zstd = overlay::encode(&tile(), Compression::Zstd);
     let empty = overlay::encode_empty(&key());
+    let agitation = overlay::encode(&agitated(false), Compression::None);
     let mut vectors: Vec<(&str, u16, Vec<u8>)> = Vec::new();
     let mut add = |name: &'static str, code: u16, from: &[u8], f: &dyn Fn(&mut Vec<u8>)| {
         let mut b = from.to_vec();
@@ -101,10 +143,16 @@ fn invalid() -> Vec<File> {
     add("bad-magic", codes::OVERLAY_BAD_MAGIC, &raw, &|b| {
         b[3] = b'X'
     });
-    add("version-2", codes::OVERLAY_BAD_VERSION, &raw, &|b| b[4] = 2);
+    add("version-3", codes::OVERLAY_BAD_VERSION, &raw, &|b| b[4] = 3);
     add("flag-bit", codes::OVERLAY_RESERVED_NONZERO, &raw, &|b| {
         b[6] |= 4
     });
+    add(
+        "agitation-version-1",
+        codes::OVERLAY_RESERVED_NONZERO,
+        &agitation,
+        &|b| b[4] = 1,
+    );
     add("reserved", codes::OVERLAY_RESERVED_NONZERO, &raw, &|b| {
         b[19] = 1
     });
@@ -119,6 +167,35 @@ fn invalid() -> Vec<File> {
     add("empty-zstd", codes::OVERLAY_EMPTY_INVALID, &empty, &|b| {
         b[6] |= 2
     });
+    add(
+        "agitation-block-short",
+        codes::OVERLAY_BLOCK_LENGTH,
+        &agitation,
+        &|b| {
+            b.pop();
+        },
+    );
+    add(
+        "agitation-flag-plain-block",
+        codes::OVERLAY_BLOCK_LENGTH,
+        &version2_plain(),
+        &|b| b[6] |= 4,
+    );
+    add(
+        "agitation-only-alone",
+        codes::OVERLAY_AGITATION_ONLY_ALONE,
+        &version2_plain(),
+        &|b| b[6] |= 8,
+    );
+    add(
+        "agitation-empty",
+        codes::OVERLAY_AGITATION_EMPTY,
+        &empty,
+        &|b| {
+            b[4] = 2;
+            b[6] |= 4;
+        },
+    );
     add("block-len", codes::OVERLAY_BLOCK_LENGTH, &raw, &|b| {
         b[28] ^= 1
     });
