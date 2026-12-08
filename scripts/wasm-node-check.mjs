@@ -6,7 +6,8 @@
 // back, source manifest validation, epoch index validation and the epoch
 // rule cases, frame record validation under `frame-` keys, overlay tile
 // validation and the layer-aware check (`validate_layer`), sheet tile
-// validation and the layer kinds (`validate_kind`), matter format version 3 validation
+// validation and the layer kinds (`validate_kind`), ENDS (`overlay_ends`,
+// `sheet_ends`), matter format version 3 validation
 // (every valid and invalid matter vector, and the mass of the matter
 // container), registry format version 2 validation, the integrator's state bytes for the integrate vectors, and
 // the retarded state bytes for the light vectors.
@@ -206,15 +207,18 @@ for (let c = 1021; c <= 1029; c++) {
 
 const ovValid = json("overlay/valid/index.json");
 for (const [file, want] of Object.entries(ovValid.tiles)) {
-  const got = code(() => gx.validate(want.key, bin(`overlay/valid/${file}`)));
+  const b = bin(`overlay/valid/${file}`);
+  const got = code(() => gx.validate(want.key, b));
   check(got === 0, `overlay ${file}: ${got}`);
+  check(gx.overlay_ends(b) === file.startsWith("ends"), `overlay_ends ${file}`);
+  check(gx.sheet_ends(b) === false, `sheet_ends on overlay ${file}`);
 }
 const ovInvalid = json("overlay/invalid/index.json");
 for (const [file, want] of Object.entries(ovInvalid.vectors)) {
   const got = code(() => gx.validate_layer(ovInvalid.key, bin(`overlay/invalid/${file}`), true));
   check(got === want, `overlay ${file}: ${got}`);
 }
-for (const c of [1051, 1052, 1053, 1054, 1055, 1056, 1057, 1081, 1082]) {
+for (const c of [1051, 1052, 1053, 1054, 1055, 1056, 1057, 1081, 1082, 1083]) {
   check(Object.values(ovInvalid.vectors).includes(c), `overlay vector for code ${c}`);
 }
 for (const [file, c] of Object.entries(json("overlay/layer/index.json").cases)) {
@@ -227,13 +231,15 @@ for (const [file, want] of Object.entries(shValid.tiles)) {
   const b = bin(`sheet/valid/${file}`);
   check(code(() => gx.validate(want.key, b)) === 0, `sheet ${file}`);
   check(code(() => gx.validate_kind(want.key, b, 2)) === 0, `sheet ${file} under a sheet layer`);
+  check(gx.sheet_ends(b) === file.startsWith("ends"), `sheet_ends ${file}`);
+  check(gx.overlay_ends(b) === false, `overlay_ends on sheet ${file}`);
 }
 const shInvalid = json("sheet/invalid/index.json");
 for (const [file, want] of Object.entries(shInvalid.vectors)) {
   const got = code(() => gx.validate_kind(shInvalid.key, bin(`sheet/invalid/${file}`), 2));
   check(got === want, `sheet ${file}: ${got}`);
 }
-for (let c = 1061; c <= 1075; c++) {
+for (const c of [...Array.from({ length: 15 }, (_, k) => 1061 + k), 1079]) {
   check(Object.values(shInvalid.vectors).includes(c), `sheet vector for code ${c}`);
 }
 for (const [file, c] of Object.entries(json("sheet/layer/index.json").cases)) {

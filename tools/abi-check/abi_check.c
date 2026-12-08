@@ -7,6 +7,7 @@
  *                  EPOCHS_VECTOR BAD_EPOCHS_VECTOR
  *                  FRAME_REGISTRY FRAME_RECORD DISAGREEING_RECORD
  *                  OVERLAY_TILE SURFACE_TILE SHEET_TILE
+ *                  OVERLAY_ENDS_TILE SHEET_ENDS_TILE
  *
  * Calls gx_format_version, then gx_validate with a valid registry vector
  * (registry format version 2), a valid matter vector (matter format
@@ -24,7 +25,10 @@
  * another layer (matter-format.md section 12.5), and gx_validate and
  * gx_validate_kind on a sheet tile of conformance/sheet/valid/ under each
  * layer kind, the surface and overlay tiles under a sheet layer, and an
- * unknown kind (matter-format.md section 13.6).
+ * unknown kind (matter-format.md section 13.6), and gx_overlay_ends and
+ * gx_sheet_ends on the tiles flagged ENDS of conformance/overlay/valid/ and
+ * conformance/sheet/valid/, the tiles without it, and NULL
+ * (matter-format.md sections 12.4 and 13.5).
  * Run by scripts/ci.sh. Exits 0 when every check passes.
  */
 
@@ -122,7 +126,7 @@ static int32_t validate(const char* key, const uint8_t* bytes, size_t len,
 }
 
 int main(int argc, char** argv) {
-    if (argc != 15) {
+    if (argc != 17) {
         fputs("usage: abi_check REGISTRY_VECTOR MATTER_VECTOR MATTER_KEY "
               "REGISTRY_V1_VECTOR MANIFEST_VECTOR BAD_MANIFEST_VECTOR "
               "EPOCHS_VECTOR BAD_EPOCHS_VECTOR FRAME_REGISTRY FRAME_RECORD "
@@ -362,6 +366,37 @@ int main(int argc, char** argv) {
         free(sh);
         free(ov);
         free(sf);
+    }
+
+    /* ENDS on overlay and sheet tiles. */
+    {
+        const char* ok = "s-7-2-3-5-6";
+        size_t sh_len = 0;
+        size_t ov_len = 0;
+        size_t ove_len = 0;
+        size_t she_len = 0;
+        uint8_t* sh = read_file(argv[14], &sh_len);
+        uint8_t* ov = read_file(argv[12], &ov_len);
+        uint8_t* ove = read_file(argv[15], &ove_len);
+        uint8_t* she = read_file(argv[16], &she_len);
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), ove, ove_len, 1, err,
+                               sizeof err) == 0,
+              "overlay tile flagged ENDS validates under an overlay layer");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), she, she_len, 2, err,
+                               sizeof err) == 0,
+              "sheet tile flagged ENDS validates under a sheet layer");
+        check(gx_overlay_ends(ove, ove_len) == 1, "gx_overlay_ends on an ENDS tile is 1");
+        check(gx_overlay_ends(ov, ov_len) == 0, "gx_overlay_ends on a full tile is 0");
+        check(gx_overlay_ends(she, she_len) == 0, "gx_overlay_ends on a sheet tile is 0");
+        check(gx_overlay_ends(NULL, 0) == 0, "gx_overlay_ends on NULL is 0");
+        check(gx_sheet_ends(she, she_len) == 1, "gx_sheet_ends on an ENDS tile is 1");
+        check(gx_sheet_ends(sh, sh_len) == 0, "gx_sheet_ends on a full tile is 0");
+        check(gx_sheet_ends(ove, ove_len) == 0, "gx_sheet_ends on an overlay tile is 0");
+        check(gx_sheet_ends(NULL, 3) == 0, "gx_sheet_ends on NULL is 0");
+        free(sh);
+        free(ov);
+        free(ove);
+        free(she);
     }
 
     /* Section addresses, two cases from conformance/address/cases.json. */

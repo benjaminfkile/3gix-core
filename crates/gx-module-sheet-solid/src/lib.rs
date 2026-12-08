@@ -12,7 +12,9 @@
 //!   fixed function of the vertex direction ([`presence`]): full in two
 //!   caps about the frame's z axis, falling to none at their edges. A tile
 //!   with no presence at any vertex or parent vertex is the empty sheet
-//!   tile.
+//!   tile, flagged ENDS (`matter-format.md` section 13.5) where the key's
+//!   whole square, with a margin of one quad of the key's level, lies
+//!   outside the caps ([`ends`]): then every tile below it is empty too.
 //! - For a cell key it returns the empty section of the cell under a root
 //!   extent of [`ROOT_EXTENT`], for `registry` the empty registry, and for a
 //!   frame key the empty frame record. It declares no frames.
@@ -28,7 +30,7 @@ use gx_core::sheet::{
     self, SheetTile, State, PARENT_TOP_COUNT, PARENT_VERTICES, TILE_VERTICES, TOP_COUNT,
     VERTEX_COUNT,
 };
-use gx_core::surface::vertex_direction;
+use gx_core::surface::{face_coord, vertex_direction, TILE_QUADS};
 use gx_core::units::Meters;
 use gx_module_guest::{gx_module, Module, Request, Tiles};
 
@@ -74,6 +76,35 @@ pub fn presence(d: [f64; 3]) -> u8 {
     (v * 255.0 + 0.5) as u8
 }
 
+/// True when the module answers `key` with an empty tile flagged ENDS: the
+/// largest `|z|` of any direction through the key's square, widened by one
+/// quad of the key's level on every side (vertices `-1` to `65`), is below
+/// [`CAP_OUTER`], so [`presence`] is 0 at every vertex of this tile and of
+/// every tile below it. On faces 0 to 3 the face's second axis is frame z
+/// and `|z| = |t| / sqrt(1 + s^2 + t^2)`, largest at the smallest `|s|` and
+/// the largest `|t|`; on faces 4 and 5 `|z| = 1 / sqrt(1 + s^2 + t^2)`,
+/// largest at the smallest `|s|` and `|t|`. Only `+`, `*`, `/`, and `sqrt`.
+pub fn ends(key: &SurfaceKey) -> bool {
+    let range = |t: u32| {
+        let lo = face_coord(key.level, t, -1);
+        let hi = face_coord(key.level, t, TILE_QUADS as i64 + 1);
+        let min = if lo <= 0.0 && hi >= 0.0 {
+            0.0
+        } else {
+            lo.abs().min(hi.abs())
+        };
+        (min, lo.abs().max(hi.abs()))
+    };
+    let (s_min, _) = range(key.x);
+    let (t_min, t_max) = range(key.y);
+    let z_max = if key.face < 4 {
+        t_max / (1.0 + s_min * s_min + t_max * t_max).sqrt()
+    } else {
+        1.0 / (1.0 + s_min * s_min + t_min * t_min).sqrt()
+    };
+    z_max < CAP_OUTER
+}
+
 /// The sheet tile of `key`, or `None` where the presence is 0 at every
 /// vertex and every parent vertex: [`presence`] at every vertex, and at
 /// the even vertices for the parent's (a parent's vertex is the same
@@ -101,7 +132,7 @@ pub fn sheet_tile(key: &SurfaceKey) -> Option<SheetTile> {
         parent_top: vec![TOP; PARENT_TOP_COUNT],
         presence: own,
         parent_presence: parent,
-        albedo: vec![ALBEDO; VERTEX_COUNT],
+        albedo: vec![ALBEDO.map(sheet::albedo_from_u8); VERTEX_COUNT],
         clarity: vec![CLARITY; VERTEX_COUNT],
         roughness: vec![ROUGHNESS; VERTEX_COUNT],
         temperature: vec![TEMPERATURE; VERTEX_COUNT],
@@ -124,6 +155,7 @@ impl Module for SolidSheetModule {
                 let s = Section::empty(*cell, g.origin, g.edge).map_err(|e| e.to_string())?;
                 Ok(matter::encode(&s, Compression::None))
             }
+            ChunkKey::Surface(tile) if ends(tile) => Ok(sheet::encode_empty_ends(tile)),
             ChunkKey::Surface(tile) => Ok(match sheet_tile(tile) {
                 Some(t) => sheet::encode(&t, Compression::Zstd),
                 None => sheet::encode_empty(tile),
@@ -177,6 +209,48 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn nothing_below_an_ends_tile() {
+        use std::collections::BTreeSet;
+        let mut seen = BTreeSet::new();
+        let mut count = 0;
+        for face in 0..6u8 {
+            for level in 0..=2u8 {
+                for x in 0..1u32 << level {
+                    for y in 0..1u32 << level {
+                        let k = SurfaceKey::new(7, face, level, x, y).unwrap();
+                        let b = compile(&ChunkKey::Surface(k).to_string());
+                        if !sheet::ends(&b) {
+                            continue;
+                        }
+                        count += 1;
+                        assert_eq!(sheet::decode(&k, &b), Ok(Sheet::Empty(k)));
+                        for l in level + 1..=4 {
+                            let d = l - level;
+                            for cx in x << d..(x + 1) << d {
+                                for cy in y << d..(y + 1) << d {
+                                    let c = SurfaceKey::new(7, face, l, cx, cy).unwrap();
+                                    assert!(c.is_below(&k));
+                                    if !seen.insert((face, l, cx, cy)) {
+                                        continue;
+                                    }
+                                    let s = ChunkKey::Surface(c).to_string();
+                                    assert!(matches!(decode(&s), Sheet::Empty(_)), "{s}");
+                                    assert!(sheet_tile(&c).is_none(), "{s}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Faces 0 to 3 at level 0, and the corners of faces 4 and 5 at
+        // level 2.
+        assert!(count > 4, "{count}");
+        assert!(!sheet::ends(&compile("s-7-4-0-0-0")));
+        assert!(!sheet::ends(&compile("s-7-5-1-1-0")));
     }
 
     #[test]

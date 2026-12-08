@@ -12,6 +12,9 @@
     "empty.bin": {
       "key": "s-7-2-3-5-6"
     },
+    "ends.bin": {
+      "key": "s-7-2-3-5-6"
+    },
     "module-level0.bin": {
       "key": "s-7-0-0-0-0"
     },
@@ -19,6 +22,9 @@
       "key": "s-7-2-3-5-6"
     },
     "version2-plain.bin": {
+      "key": "s-7-2-3-5-6"
+    },
+    "version3-plain.bin": {
       "key": "s-7-2-3-5-6"
     },
     "zstd.bin": {

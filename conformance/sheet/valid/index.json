@@ -4,6 +4,14 @@
       "key": "s-7-2-3-5-6",
       "rhythms": 0
     },
+    "ends-v3.bin": {
+      "key": "s-7-2-3-5-6",
+      "rhythms": 0
+    },
+    "ends.bin": {
+      "key": "s-7-2-3-5-6",
+      "rhythms": 0
+    },
     "rhythms-0-raw.bin": {
       "key": "s-7-2-3-5-6",
       "rhythms": 0
@@ -25,6 +33,14 @@
       "rhythms": 2
     },
     "rhythms-2-zstd.bin": {
+      "key": "s-7-2-3-5-6",
+      "rhythms": 2
+    },
+    "v3-raw.bin": {
+      "key": "s-7-2-3-5-6",
+      "rhythms": 2
+    },
+    "v3-zstd.bin": {
       "key": "s-7-2-3-5-6",
       "rhythms": 2
     }

@@ -31,7 +31,7 @@
 //! | 1041 to 1049 | identities, address version 2, and the input span rule (`client-compute.md` sections 3, 10.3, and 10.5) |
 //! | 1051 to 1059 | overlay tiles and the layer-aware check (`matter-format.md` section 12, `client-compute.md` section 2.2) |
 //! | 1061 to 1079 | sheet tiles and the layer kinds (`matter-format.md` section 13, `client-compute.md` section 2.2) |
-//! | 1081 to 1089 | overlay tiles version 2, agitation (`matter-format.md` sections 12.2 and 12.5) |
+//! | 1081 to 1089 | overlay tiles version 2, agitation, and version 3, ENDS (`matter-format.md` sections 12.2, 12.4, and 12.5) |
 //!
 //! The full table with the check order lives in `docs/errors.md`. A code
 //! never changes meaning once published. New rules get new codes.
@@ -641,14 +641,21 @@ pub mod codes {
         /// The C ABI or the WebAssembly binding was given a layer kind other
         /// than 0 (plain), 1 (overlay), or 2 (sheet).
         LAYER_KIND_UNKNOWN = 1078;
+        /// A sheet tile has ENDS without EMPTY, or in version 1
+        /// (`matter-format.md` sections 13.5 and 13.6).
+        SHEET_ENDS = 1079;
 
-        // 1081 to 1089: overlay tiles version 2, agitation
-        // (`matter-format.md` sections 12.2 and 12.5). Checked by `overlay`.
+        // 1081 to 1089: overlay tiles version 2, agitation, and version 3,
+        // ENDS (`matter-format.md` sections 12.2, 12.4, and 12.5). Checked by
+        // `overlay`.
 
         /// A version 2 overlay tile has AGITATION_ONLY without AGITATION.
         OVERLAY_AGITATION_ONLY_ALONE = 1081;
         /// A version 2 overlay tile has AGITATION with EMPTY.
         OVERLAY_AGITATION_EMPTY = 1082;
+        /// An overlay tile has ENDS without EMPTY, or in a version before 3
+        /// (`matter-format.md` sections 12.4 and 12.5).
+        OVERLAY_ENDS = 1083;
     }
 }
 

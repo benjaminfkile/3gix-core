@@ -177,6 +177,16 @@ int32_t gx_frame_record_agrees(const uint8_t* registry, size_t registry_len,
                                const uint8_t* record, size_t record_len);
 
 /*
+ * ENDS (matter-format.md sections 12.4 and 13.5): returns 1 when `bytes` are
+ * an overlay tile (gx_overlay_ends) or a sheet tile (gx_sheet_ends) carrying
+ * the ENDS flag, the layer's statement that every tile below it is empty
+ * too, and 0 otherwise, also for NULL `bytes`. Reads the header alone: meant
+ * for bytes that have been validated.
+ */
+int32_t gx_overlay_ends(const uint8_t* bytes, size_t bytes_len);
+int32_t gx_sheet_ends(const uint8_t* bytes, size_t bytes_len);
+
+/*
  * Layer inputs (client-compute.md sections 3, 4.1, 10.3, 10.4, 10.5).
  *
  * Slots cross the ABI as `slots_len` bytes, `count * 33`: per slot, in slot

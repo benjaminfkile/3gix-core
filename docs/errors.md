@@ -360,22 +360,23 @@ Checked by `overlay` in this order, then by `validate::validate_for_layer`. Unde
 |---|---|
 | 1051 | Fewer than the 32 header bytes. |
 | 1052 | The magic is not `3GSO`. |
-| 1053 | `format_version` is not 1 or 2. |
-| 1054 | A reserved field is set, or a flag bit other than EMPTY and ZSTD in version 1, or other than EMPTY, ZSTD, AGITATION, and AGITATION_ONLY in version 2. |
+| 1053 | `format_version` is not 1, 2, or 3. |
+| 1054 | A reserved field is set, or a flag bit other than EMPTY, ZSTD, and ENDS in version 1, or other than EMPTY, ZSTD, AGITATION, AGITATION_ONLY, and ENDS in versions 2 and 3. |
 | 1055 | `frame_id`, `face`, `level`, `x`, or `y` differs from the key. |
 | 1056 | An EMPTY tile has the ZSTD flag, a non-zero `block_len`, or bytes after the header. |
 | 1057 | `block_len` is not the block length (5 x 65^2 + 5 x 33^2 bytes, and 5 x 65^2 more with AGITATION), the bytes after the header are not the block, or the zstd frame is malformed or does not hold exactly the block. |
 | 1058 | Under an overlay layer: a surface tile (`3GSF`) under a surface key, or a valid matter section, registry, or frame record that is not empty. |
 | 1059 | Under any other layer: an overlay tile under a surface key. |
 
-## Overlay tiles version 2: agitation (`matter-format.md` sections 12.2 and 12.5)
+## Overlay tiles version 2, agitation, and version 3, ENDS (`matter-format.md` sections 12.2, 12.4, and 12.5)
 
-Checked by `overlay` after 1054 and before 1055.
+Checked by `overlay` after 1054 and before 1055, 1083 first. A version 3 tile follows every version 2 rule.
 
 | Code | Rule |
 |---|---|
-| 1081 | A version 2 tile has AGITATION_ONLY without AGITATION. |
-| 1082 | A version 2 tile has AGITATION with EMPTY. |
+| 1081 | A version 2 or 3 tile has AGITATION_ONLY without AGITATION. |
+| 1082 | A version 2 or 3 tile has AGITATION with EMPTY. |
+| 1083 | A tile has ENDS without EMPTY, or ENDS in version 1 or 2. |
 
 ## Sheet tiles and the layer kinds (`matter-format.md` section 13.6, `client-compute.md` section 2.2)
 
@@ -385,8 +386,8 @@ Checked by `sheet` in this order, then by `validate::validate_for_kind`. Under a
 |---|---|
 | 1061 | Fewer than the 48 header bytes, or than the header and the `8 x rhythm_count` bytes of rhythm rates (checked after 1070). |
 | 1062 | The magic is not `3GSH`. |
-| 1063 | `format_version` is not 1. |
-| 1064 | A reserved field or a flag bit other than EMPTY and ZSTD is set. |
+| 1063 | `format_version` is not 1, 2, or 3. |
+| 1064 | A reserved field or a flag bit other than EMPTY, ZSTD, and ENDS is set. |
 | 1065 | `frame_id`, `face`, `level`, `x`, or `y` differs from the key. |
 | 1066 | An EMPTY tile has the ZSTD flag, a non-zero state, rhythm count, density, refractive index, or `block_len`, or bytes after the header. |
 | 1067 | The state is neither 1 (solid) nor 2 (fluid). |
@@ -394,13 +395,14 @@ Checked by `sheet` in this order, then by `validate::validate_for_kind`. Under a
 | 1069 | The density is not finite and positive. |
 | 1070 | The refractive index is not finite and at least 1. |
 | 1071 | A rhythm rate is not finite and positive, or a rate is not above the one before it (the rates are strictly ascending). |
-| 1072 | `block_len` is not the block length for the rhythm count (`sheet::block_len`), the bytes after the rhythm rates are not the block, or the zstd frame is malformed or does not hold exactly the block. |
+| 1072 | `block_len` is not the block length for the version and the rhythm count (`sheet::block_len_v`: the albedo takes 3 x 65^2 bytes in versions 1 and 2 and 6 x 65^2 in version 3), the bytes after the rhythm rates are not the block, or the zstd frame is malformed or does not hold exactly the block. |
 | 1073 | A top or a parent top is not finite. |
 | 1074 | A radiating temperature is not finite and at least 0. |
 | 1075 | A rhythm term or a parent rhythm term is not finite. |
 | 1076 | Under a sheet layer: a surface tile (`3GSF`) or an overlay tile (`3GSO`) under a surface key, or a valid matter section, registry, or frame record that is not empty. |
 | 1077 | Under a plain or an overlay layer: a sheet tile under a surface key. |
 | 1078 | `gx_validate_kind` or `validate_kind` was given a layer kind other than 0 (plain), 1 (overlay), or 2 (sheet). |
+| 1079 | A sheet tile has ENDS without EMPTY, or ENDS in version 1 (checked after 1064). |
 
 ## Short names
 
@@ -424,6 +426,7 @@ Declared in `include/gx_core.h` (`matter-format.md` section 7, `client-compute.m
 - `int32_t gx_frames_slot_value(hashes, hashes_len, out32)`, `int32_t gx_inputs_sha256(inputs, inputs_len, out32)`, and `int32_t gx_input_span_index(reader_span_index, reader_span_seconds, input_span_seconds, out)` compute a frames slot value, `X-Inputs-Sha256` over input bytes, and the input span index (section 10.3).
 - `int32_t gx_input_list_validate(list, list_len, count_out_or_null, err_buf, err_cap)` validates an input list (1031 to 1036, 1039) and `int32_t gx_input_list_entry(list, list_len, index, slot_out, key_buf, key_cap, key_len_out)` reads one entry.
 - `int32_t gx_validate_layer(key, key_len, bytes, len, overlay, err_buf, err_cap)` validates as `gx_validate` does for a layer that is an overlay layer when `overlay` is non-zero (section 12.5): under an overlay layer a surface key takes only an overlay tile, a cell key only the empty matter section, `registry` only the empty registry, and a frame key only the empty frame record (1058 otherwise); under any other layer an overlay tile fails with 1059. Return value, `err_buf`, and null pointer rules (106, 206, 207) as `gx_validate`.
+- `int32_t gx_overlay_ends(bytes, len)` and `int32_t gx_sheet_ends(bytes, len)` return 1 when `bytes` are an overlay tile (or a sheet tile) carrying the ENDS flag (`matter-format.md` sections 12.4 and 13.5), and 0 otherwise, also for a null `bytes`. They read the header alone and are meant for bytes that have been validated. The WebAssembly binding exports them as `overlay_ends(bytes)` and `sheet_ends(bytes)`, returning a boolean.
 - `int32_t gx_validate_kind(key, key_len, bytes, len, kind, err_buf, err_cap)` validates for a layer of kind `kind`: 0 plain, 1 overlay, 2 sheet (sections 12.5 and 13.6). Kinds 0 and 1 check as `gx_validate_layer` does with `overlay` 0 and 1 and also refuse a sheet tile (1077). Under a sheet layer a surface key takes only a sheet tile, a cell key only the empty matter section, `registry` only the empty registry, and a frame key only the empty frame record (1076 otherwise). Any other kind returns 1078, checked after the null pointer and key rules. Return value, `err_buf`, and null pointer rules (106, 206, 207) as `gx_validate`. The WebAssembly binding exports the same check as `validate_kind(key, bytes, kind)`.
 - `const char* gx_error_name(int32_t code)` returns a static NUL-terminated short name, or the empty string for an unknown code (including 0). It never returns NULL and the string must not be freed.
 - Every function is stateless and thread safe.
@@ -442,9 +445,9 @@ Declared in `include/gx_core.h` (`matter-format.md` section 7, `client-compute.m
 
 `conformance/frame-record/invalid/` holds at least one file for every code from 1021 to 1029, named `CODE-RULE.bin`; `index.json` gives the key every file is validated under (`frame-3`) and maps each file name to its code. `conformance/frame-record/valid/` holds a registry, valid records (a frame with moments, one with `j2`, the root, the empty record, and one whose mass differs from the registry), and `index.json` giving each record's key and its `gx_frame_record_agrees` result against the registry.
 
-`conformance/overlay/invalid/` holds at least one file for every code from 1051 to 1057 and for 1081 and 1082, named `CODE-RULE.bin`, checked under an overlay layer (under `gx_validate` the bad magic file is a surface tile and fails with 981); `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/overlay/valid/` holds overlay tiles (uncompressed, compressed, empty, one of the example overlay module, and version 2 tiles with agitation, with agitation only, and without agitation) with `index.json` giving each key. `conformance/overlay/layer/` holds layer-aware cases for `gx_validate_layer`, each with its key, whether the layer is an overlay layer, and its code (0, 1058, or 1059). `conformance/module-overlay/` holds the example overlay module's cases.
+`conformance/overlay/invalid/` holds at least one file for every code from 1051 to 1057 and from 1081 to 1083, named `CODE-RULE.bin`, checked under an overlay layer (under `gx_validate` the bad magic file is a surface tile and fails with 981); `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/overlay/valid/` holds overlay tiles (uncompressed, compressed, empty, one of the example overlay module, version 2 tiles with agitation, with agitation only, and without agitation, a version 3 tile, and the empty tile of version 3 flagged ENDS) with `index.json` giving each key. `conformance/overlay/layer/` holds layer-aware cases for `gx_validate_layer`, each with its key, whether the layer is an overlay layer, and its code (0, 1058, or 1059). `conformance/module-overlay/` holds the example overlay module's cases.
 
-`conformance/sheet/invalid/` holds at least one file for every code from 1061 to 1075, named `CODE-RULE.bin`, checked under a sheet layer; `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/sheet/valid/` holds sheet tiles with no rhythms, 2 rhythms, and 16 rhythms, each uncompressed and compressed, and the empty tile, with `index.json` giving each key and rhythm count. `conformance/sheet/layer/` holds layer kind cases for `gx_validate_kind`, each with its key, its kind (0, 1, or 2), and its code (0, 1076, or 1077). `conformance/module-sheet/` and `conformance/module-sheet-solid/` hold the example sheet modules' cases, and `conformance/module-agitation/` the example agitation module's.
+`conformance/sheet/invalid/` holds at least one file for every code from 1061 to 1075 and for 1079, named `CODE-RULE.bin`, checked under a sheet layer; `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/sheet/valid/` holds sheet tiles with no rhythms, 2 rhythms, and 16 rhythms, each uncompressed and compressed, version 3 tiles (16 bit albedo values that are not multiples of 257) uncompressed and compressed, the empty tile, and the empty tiles flagged ENDS of versions 2 and 3, with `index.json` giving each key and rhythm count. `conformance/sheet/layer/` holds layer kind cases for `gx_validate_kind`, each with its key, its kind (0, 1, or 2), and its code (0, 1076, or 1077). `conformance/module-sheet/` and `conformance/module-sheet-solid/` hold the example sheet modules' cases, and `conformance/module-agitation/` the example agitation module's.
 
 `conformance/input-list/invalid/` holds at least one file for every code from 1031 to 1036 with an `index.json`; `conformance/input-list/inputs.json` has cases for 1037 and 1038. `conformance/address-v2/cases.json` has a case for 1041 and an input span case for 1044.
 

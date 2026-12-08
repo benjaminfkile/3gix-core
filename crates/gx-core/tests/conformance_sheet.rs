@@ -3,9 +3,13 @@
 //!
 //! Every valid tile must validate under its key through [`sheet::validate`],
 //! the top-level validator, `gx_validate`, and `gx_validate_kind` with a
-//! sheet layer, and decode and re-encode to the same bytes. Every file in
-//! `invalid/index.json` must fail with its code under a sheet layer, and
-//! every code from 1061 to 1075 must have a file. Every case of
+//! sheet layer, and decode and re-encode to the same bytes (version 3
+//! through [`sheet::encode_v3`], with albedo values that are not multiples
+//! of 257, and the tiles flagged ENDS through [`sheet::encode_empty_ends`]);
+//! [`sheet::ends`] and `gx_sheet_ends` must be true exactly for the tiles
+//! flagged ENDS. Every file in `invalid/index.json` must fail with its code
+//! under a sheet layer, and every code from 1061 to 1075 and 1079 must have
+//! a file. Every case of
 //! `layer/index.json` must give its code through [`validate_for_kind`] and
 //! `gx_validate_kind`, and codes 1076 and 1077 must each have a case.
 
@@ -15,7 +19,9 @@ use std::path::{Path, PathBuf};
 use gx_core::key::{ChunkKey, SurfaceKey};
 use gx_core::matter::Compression;
 use gx_core::sheet::{self, Sheet, FLAG_ZSTD};
-use gx_core::{gx_validate, gx_validate_kind, validate, validate_for_kind, LayerKind};
+use gx_core::{
+    gx_sheet_ends, gx_validate, gx_validate_kind, validate, validate_for_kind, LayerKind,
+};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -73,6 +79,7 @@ fn valid_tiles() {
     let tiles = index["tiles"].as_object().unwrap();
     assert!(tiles.len() >= 7);
     let mut counts = BTreeSet::new();
+    let mut versions3 = 0;
     for (file, want) in tiles {
         let key = want["key"].as_str().unwrap();
         let bytes = read(&format!("valid/{file}"));
@@ -81,7 +88,21 @@ fn valid_tiles() {
         assert_eq!(ffi_validate(key, &bytes), 0, "{file}");
         assert_eq!(ffi_kind(key, &bytes, 2), 0, "{file}");
         assert_eq!(ffi_kind(key, &bytes, 0), 1077, "{file}");
+        let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+        let ends = sheet::ends(&bytes);
+        // SAFETY: the pointer is valid for its length.
+        assert_eq!(
+            unsafe { gx_sheet_ends(bytes.as_ptr(), bytes.len()) },
+            i32::from(ends),
+            "{file}"
+        );
+        assert_eq!(ends, file.starts_with("ends"), "{file}");
         match sheet::decode(&k, &bytes).expect(file) {
+            Sheet::Empty(e) if ends => {
+                let mut want = sheet::encode_empty_ends(&e);
+                want[4..6].copy_from_slice(&version.to_le_bytes());
+                assert_eq!(want, bytes, "{file}");
+            }
             Sheet::Empty(e) => assert_eq!(sheet::encode_empty(&e), bytes),
             Sheet::Tile(t) => {
                 assert_eq!(
@@ -95,11 +116,18 @@ fn valid_tiles() {
                 } else {
                     Compression::None
                 };
-                assert_eq!(sheet::encode(&t, c), bytes, "{file}");
+                if version == sheet::VERSION_ALBEDO_16 {
+                    assert_eq!(sheet::encode_v3(&t, c), bytes, "{file}");
+                    assert!(t.albedo.iter().flatten().any(|&v| !v.is_multiple_of(257)));
+                    versions3 += 1;
+                } else {
+                    assert_eq!(sheet::encode(&t, c), bytes, "{file}");
+                }
             }
         }
     }
     assert_eq!(counts, [0, 2, 16].into_iter().collect());
+    assert_eq!(versions3, 2);
 }
 
 #[test]
@@ -129,7 +157,7 @@ fn invalid_tiles() {
         }
         seen.insert(code);
     }
-    assert_eq!(seen, (1061..=1075).collect());
+    assert_eq!(seen, (1061..=1075).chain([1079]).collect());
 }
 
 #[test]

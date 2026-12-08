@@ -21,8 +21,8 @@
 //! | Offset | Type | Field |
 //! |---|---|---|
 //! | 0 | `[u8; 4]` | magic `3GSH` |
-//! | 4 | `u16` | format version, 1 |
-//! | 6 | `u16` | flags: bit 0 EMPTY, bit 1 ZSTD |
+//! | 4 | `u16` | format version, 1, 2, or 3 |
+//! | 6 | `u16` | flags: bit 0 EMPTY, bit 1 ZSTD, bit 2 ENDS (versions 2 and 3, only with EMPTY) |
 //! | 8 | `u64` | frame id |
 //! | 16 | `u8` | face |
 //! | 17 | `u8` | level |
@@ -43,7 +43,7 @@
 //! | parent top | `f32` | [`PARENT_TOP_SIDE`] squared, with the border ring |
 //! | presence | `u8` | [`VERTEX_COUNT`] |
 //! | parent presence | `u8` | [`PARENT_COUNT`] |
-//! | albedo | `u8 x 3` | [`VERTEX_COUNT`], long to short wavelength |
+//! | albedo | `u8 x 3` (versions 1 and 2) or `u16 x 3` (version 3) | [`VERTEX_COUNT`], long to short wavelength |
 //! | clarity | `u8 x 3` | [`VERTEX_COUNT`], long to short wavelength |
 //! | roughness | `u8` | [`VERTEX_COUNT`] |
 //! | radiating temperature | `f32` | [`VERTEX_COUNT`] |
@@ -51,8 +51,9 @@
 //! | parent rhythm terms | `f32` | per rhythm, [`PARENT_RHYTHM_COUNT`] cosine coefficients then [`PARENT_RHYTHM_COUNT`] sine coefficients |
 //!
 //! Tops are meters above the frame's reference ellipsoid along its normal,
-//! as surface heights are (section 10.1). Presence, albedo, and roughness
-//! are read as `value / 255`; the sheet is present where the interpolated
+//! as surface heights are (section 10.1). Presence and roughness are read
+//! as `value / 255`, albedo as `value / 255` in versions 1 and 2 and
+//! `value / 65535` in version 3; the sheet is present where the interpolated
 //! presence is at least one half. Clarity is a code `v` per band: the
 //! extinction inside the matter is 0 per meter for `v = 0` and
 //! `10^((v - 160) / 32)` per meter otherwise.
@@ -64,6 +65,19 @@
 //! time in seconds (section 13.4). The parent values are the parent tile's,
 //! at level 0 the tile's own. An empty tile is the 48-byte header alone
 //! with EMPTY set and every other field 0 (section 13.5).
+//!
+//! # Versions (sections 13.2, 13.3, 13.5, and 13.6)
+//!
+//! Version 2 adds the ENDS flag and changes nothing else: an empty tile of
+//! version 2 or 3 may set ENDS ([`encode_empty_ends`], [`ends`]), the
+//! layer's statement that every tile below it is empty too, so a client
+//! never asks for them (`client-compute.md` section 2.4). ENDS is valid
+//! only in versions 2 and 3 and only with EMPTY (1079 otherwise). Version 3
+//! stores the albedo in 16 bits and changes nothing else. A decoded tile
+//! holds its albedo as 16 bit values ([`SheetTile::albedo`]): a version 1
+//! or 2 value `v` is held as `257 v`, so `value / 65535` is exactly
+//! `v / 255` and both widths are carried without loss. [`encode`] writes
+//! version 1 and [`encode_v3`] version 3.
 //!
 //! # Evaluation (shared by every renderer build)
 //!
@@ -121,8 +135,17 @@ pub const PARENT_RHYTHM_COUNT: usize = PARENT_RHYTHM_SIDE * PARENT_RHYTHM_SIDE;
 /// The most rhythms a tile carries.
 pub const MAX_RHYTHMS: usize = 16;
 
-/// Sheet tile format version.
+/// Sheet tile format version written by [`encode`] and [`encode_empty`]:
+/// albedo in 8 bits.
 pub const VERSION: u16 = 1;
+
+/// Sheet tile format version that adds the ENDS flag (sections 13.2 and
+/// 13.5), written by [`encode_empty_ends`].
+pub const VERSION_ENDS: u16 = 2;
+
+/// Sheet tile format version with the albedo in 16 bits (section 13.3),
+/// written by [`encode_v3`].
+pub const VERSION_ALBEDO_16: u16 = 3;
 
 /// Magic bytes `3GSH`.
 pub const MAGIC: [u8; 4] = *b"3GSH";
@@ -139,9 +162,41 @@ pub const FLAG_EMPTY: u16 = 1;
 /// Flag: the block is one zstd frame.
 pub const FLAG_ZSTD: u16 = 2;
 
-/// Block length without rhythms, bytes (section 13.3): tops, parent tops,
-/// presence, parent presence, albedo, clarity, roughness, and radiating
-/// temperature.
+/// Flag (versions 2 and 3, only with EMPTY): every tile of the layer below
+/// this one is empty too (section 13.5).
+pub const FLAG_ENDS: u16 = 4;
+
+/// Bytes of one albedo value in a tile of format `version` (section 13.3):
+/// 1 in versions 1 and 2, 2 in version 3.
+pub const fn albedo_bytes(version: u16) -> usize {
+    if version >= VERSION_ALBEDO_16 {
+        2
+    } else {
+        1
+    }
+}
+
+/// The 16 bit albedo value that holds the 8 bit value `v` without loss:
+/// `257 v`, so `257 v / 65535` is exactly `v / 255`.
+pub const fn albedo_from_u8(v: u8) -> u16 {
+    v as u16 * 257
+}
+
+/// The 8 bit albedo value nearest the 16 bit value `v`: `v / 257`, rounded
+/// to nearest. Exact for every value of [`albedo_from_u8`].
+pub const fn albedo_to_u8(v: u16) -> u8 {
+    ((v as u32 + 128) / 257) as u8
+}
+
+/// A stored 16 bit albedo value as a ratio, `value / 65535`.
+pub fn albedo_ratio(v: u16) -> f32 {
+    f32::from(v) / 65535.0
+}
+
+/// Block length without rhythms, bytes, of a tile of version 1 or 2
+/// (section 13.3): tops, parent tops, presence, parent presence, albedo,
+/// clarity, roughness, and radiating temperature. Version 3 adds
+/// `3 * VERTEX_COUNT` for the wider albedo ([`block_len_v`]).
 pub const BLOCK_FIXED_LEN: usize = 4 * TOP_COUNT
     + 4 * PARENT_TOP_COUNT
     + VERTEX_COUNT
@@ -155,9 +210,17 @@ pub const BLOCK_FIXED_LEN: usize = 4 * TOP_COUNT
 /// parent's, `8 * (9^2 + 5^2)`.
 pub const RHYTHM_BLOCK_LEN: usize = 8 * (RHYTHM_COUNT + PARENT_RHYTHM_COUNT);
 
-/// Block length, bytes, of a tile with `rhythms` rhythms (section 13.3).
+/// Block length, bytes, of a tile of version 1 or 2 with `rhythms` rhythms
+/// (section 13.3).
 pub const fn block_len(rhythms: usize) -> usize {
     BLOCK_FIXED_LEN + rhythms * RHYTHM_BLOCK_LEN
+}
+
+/// Block length, bytes, of a tile of format `version` with `rhythms`
+/// rhythms (section 13.3): [`block_len`] plus `(A - 1) * 3 * 65^2`, `A`
+/// the bytes of one albedo value ([`albedo_bytes`]).
+pub const fn block_len_v(version: u16, rhythms: usize) -> usize {
+    block_len(rhythms) + (albedo_bytes(version) - 1) * 3 * VERTEX_COUNT
 }
 
 /// The state of a sheet's matter: the state enum of section 3.3, solid or
@@ -227,10 +290,12 @@ pub struct SheetTile {
     /// The parent's presence at this tile's even vertices `(2k, 2m)`,
     /// `k, m` in 0 to 32: [`PARENT_COUNT`] values.
     pub parent_presence: Vec<u8>,
-    /// Albedo per vertex in three bands, long to short wavelength,
-    /// `value / 255`: the reflectance of the matter where it is thick
-    /// enough to hide what is below it.
-    pub albedo: Vec<[u8; 3]>,
+    /// Albedo per vertex in three bands, long to short wavelength, as 16
+    /// bit values read as `value / 65535` ([`albedo_ratio`]): the
+    /// reflectance of the matter where it is thick enough to hide what is
+    /// below it. A tile of version 1 or 2 stores `v` in 8 bits and is held
+    /// here as `257 v` ([`albedo_from_u8`]), exactly `v / 255`.
+    pub albedo: Vec<[u16; 3]>,
     /// Clarity per vertex in three bands, long to short wavelength: code
     /// `v` gives an extinction inside the matter of 0 per meter for `v = 0`
     /// and `10^((v - 160) / 32)` per meter otherwise.
@@ -275,6 +340,12 @@ impl SheetTile {
         [t.cos[n], t.sin[n]]
     }
 
+    /// The albedo at vertex `n` (row major, `j` outer) in three bands, as
+    /// ratios in 0 to 1.
+    pub fn albedo_at(&self, n: usize) -> [f32; 3] {
+        self.albedo[n].map(albedo_ratio)
+    }
+
     /// The parent's coefficients `[a, b]` of rhythm `r` at the stored
     /// vertex `(16p, 16q)`, `p, q` in `0 ..= 4`.
     pub fn parent_rhythm_term(&self, r: usize, p: usize, q: usize) -> [f32; 2] {
@@ -288,6 +359,14 @@ impl SheetTile {
 /// between the kinds of tile under a surface key.
 pub fn is_sheet(bytes: &[u8]) -> bool {
     bytes.len() >= 4 && bytes[0..4] == MAGIC
+}
+
+/// True when `bytes` carry the ENDS flag (section 13.5). Reads the header
+/// alone (the length, the magic, and the flag bit) and is meant for bytes
+/// that have been validated: then it is true exactly for a valid empty
+/// tile of version 2 or 3 flagged ENDS.
+pub fn ends(bytes: &[u8]) -> bool {
+    bytes.len() >= HEADER_LEN && is_sheet(bytes) && le_u16(bytes, 6) & FLAG_ENDS != 0
 }
 
 fn le_u16(b: &[u8], o: usize) -> u16 {
@@ -307,6 +386,7 @@ fn le_f64(b: &[u8], o: usize) -> f64 {
 }
 
 struct Header {
+    version: u16,
     flags: u16,
     state: u8,
     rhythms: u8,
@@ -318,7 +398,7 @@ struct Header {
 fn header(key: &SurfaceKey, h: &Header) -> Vec<u8> {
     let mut out = Vec::with_capacity(HEADER_LEN);
     out.extend_from_slice(&MAGIC);
-    out.extend_from_slice(&VERSION.to_le_bytes());
+    out.extend_from_slice(&h.version.to_le_bytes());
     out.extend_from_slice(&h.flags.to_le_bytes());
     out.extend_from_slice(&key.frame_id.to_le_bytes());
     out.push(key.face);
@@ -335,12 +415,24 @@ fn header(key: &SurfaceKey, h: &Header) -> Vec<u8> {
     out
 }
 
-/// The bytes of an empty sheet tile (section 13.5).
+/// The bytes of an empty sheet tile (section 13.5), version 1.
 pub fn encode_empty(key: &SurfaceKey) -> Vec<u8> {
+    empty(key, VERSION, FLAG_EMPTY)
+}
+
+/// The bytes of an empty sheet tile of version 2 flagged ENDS (section
+/// 13.5): the header alone with EMPTY and ENDS set. The layer says every
+/// tile below `key` is empty too.
+pub fn encode_empty_ends(key: &SurfaceKey) -> Vec<u8> {
+    empty(key, VERSION_ENDS, FLAG_EMPTY | FLAG_ENDS)
+}
+
+fn empty(key: &SurfaceKey, version: u16, flags: u16) -> Vec<u8> {
     header(
         key,
         &Header {
-            flags: FLAG_EMPTY,
+            version,
+            flags,
             state: 0,
             rhythms: 0,
             density: 0.0,
@@ -350,9 +442,11 @@ pub fn encode_empty(key: &SurfaceKey) -> Vec<u8> {
     )
 }
 
-/// The bytes of `tile` (sections 13.2 to 13.4), the block compressed at
-/// [`ZSTD_LEVEL`] or not. The header and the rhythm rates are never
-/// compressed.
+/// The bytes of `tile` as version 1 (sections 13.2 to 13.4), the block
+/// compressed at [`ZSTD_LEVEL`] or not. The header and the rhythm rates are
+/// never compressed. The albedo is written in 8 bits, each value the
+/// nearest of [`albedo_to_u8`]: exact for a tile decoded from version 1 or
+/// 2. [`encode_v3`] keeps all 16 bits.
 ///
 /// # Panics
 ///
@@ -360,6 +454,20 @@ pub fn encode_empty(key: &SurfaceKey) -> Vec<u8> {
 /// [`MAX_RHYTHMS`] rhythms. The value rules of section 13.6 are not
 /// checked here: [`decode`] checks them.
 pub fn encode(tile: &SheetTile, compression: Compression) -> Vec<u8> {
+    encode_version(tile, compression, VERSION)
+}
+
+/// The bytes of `tile` as version 3 (sections 13.2 to 13.4): as [`encode`]
+/// with the albedo written in 16 bits, every value kept.
+///
+/// # Panics
+///
+/// As [`encode`].
+pub fn encode_v3(tile: &SheetTile, compression: Compression) -> Vec<u8> {
+    encode_version(tile, compression, VERSION_ALBEDO_16)
+}
+
+fn encode_version(tile: &SheetTile, compression: Compression, version: u16) -> Vec<u8> {
     let n = tile.rhythm_rates.len();
     assert!(n <= MAX_RHYTHMS);
     assert_eq!(tile.top.len(), TOP_COUNT);
@@ -380,7 +488,7 @@ pub fn encode(tile: &SheetTile, compression: Compression) -> Vec<u8> {
         .parent_rhythm_terms
         .iter()
         .all(|t| t.cos.len() == PARENT_RHYTHM_COUNT && t.sin.len() == PARENT_RHYTHM_COUNT));
-    let len = block_len(n);
+    let len = block_len_v(version, n);
     let mut block = Vec::with_capacity(len);
     let f32s = |block: &mut Vec<u8>, v: &[f32]| {
         for x in v {
@@ -391,7 +499,13 @@ pub fn encode(tile: &SheetTile, compression: Compression) -> Vec<u8> {
     f32s(&mut block, &tile.parent_top);
     block.extend_from_slice(&tile.presence);
     block.extend_from_slice(&tile.parent_presence);
-    block.extend(tile.albedo.iter().flatten());
+    if albedo_bytes(version) == 2 {
+        for v in tile.albedo.iter().flatten() {
+            block.extend_from_slice(&v.to_le_bytes());
+        }
+    } else {
+        block.extend(tile.albedo.iter().flatten().map(|&v| albedo_to_u8(v)));
+    }
     block.extend(tile.clarity.iter().flatten());
     block.extend_from_slice(&tile.roughness);
     f32s(&mut block, &tile.temperature);
@@ -410,6 +524,7 @@ pub fn encode(tile: &SheetTile, compression: Compression) -> Vec<u8> {
     let mut out = header(
         &tile.key,
         &Header {
+            version,
             flags,
             state: tile.state.byte(),
             rhythms: n as u8,
@@ -431,11 +546,14 @@ pub fn validate(key: &SurfaceKey, bytes: &[u8]) -> Result<(), ValidationError> {
 }
 
 /// Decodes and validates `bytes` submitted under `key` (section 13.6):
-/// length, magic, version, reserved fields and flag bits, key fields, then
+/// length, magic, version (1, 2, or 3), reserved fields and flag bits, ENDS
+/// (only in versions 2 and 3 and only with EMPTY, 1079), key fields, then
 /// the EMPTY rules, or the state, the rhythm count, the density, the
 /// refractive index, the length of the rhythm rates and the rates (finite,
 /// positive, strictly ascending), the block length and the zstd frame, and
-/// the values (codes 1061 to 1075).
+/// the values (codes 1061 to 1075). The block length follows the version
+/// ([`block_len_v`]). A tile flagged ENDS decodes as [`Sheet::Empty`], as a
+/// plain empty tile does.
 pub fn decode(key: &SurfaceKey, bytes: &[u8]) -> Result<Sheet, ValidationError> {
     let err = |code, reason: String| Err(ValidationError::new(code, reason));
     if bytes.len() < HEADER_LEN {
@@ -448,17 +566,23 @@ pub fn decode(key: &SurfaceKey, bytes: &[u8]) -> Result<Sheet, ValidationError> 
         return err(codes::SHEET_BAD_MAGIC, "magic is not 3GSH".into());
     }
     let version = le_u16(bytes, 4);
-    if version != VERSION {
+    if !(VERSION..=VERSION_ALBEDO_16).contains(&version) {
         return err(
             codes::SHEET_BAD_VERSION,
-            format!("format_version: {version}, this library reads {VERSION}"),
+            format!("format_version: {version}, this library reads 1, 2, and 3"),
         );
     }
     let flags = le_u16(bytes, 6);
-    if flags & !(FLAG_EMPTY | FLAG_ZSTD) != 0 || le_u32(bytes, 28) != 0 {
+    if flags & !(FLAG_EMPTY | FLAG_ZSTD | FLAG_ENDS) != 0 || le_u32(bytes, 28) != 0 {
         return err(
             codes::SHEET_RESERVED_NONZERO,
             "reserved field or flag bit set".into(),
+        );
+    }
+    if flags & FLAG_ENDS != 0 && (version < VERSION_ENDS || flags & FLAG_EMPTY == 0) {
+        return err(
+            codes::SHEET_ENDS,
+            format!("ENDS is set on a tile of version {version} or without EMPTY"),
         );
     }
     let found = (
@@ -549,7 +673,7 @@ pub fn decode(key: &SurfaceKey, bytes: &[u8]) -> Result<Sheet, ValidationError> 
             ),
         );
     }
-    let len = block_len(rhythms);
+    let len = block_len_v(version, rhythms);
     if declared != len as u64 {
         return err(
             codes::SHEET_BLOCK_LENGTH,
@@ -589,7 +713,27 @@ pub fn decode(key: &SurfaceKey, bytes: &[u8]) -> Result<Sheet, ValidationError> 
     let parent_top = f32s(take(4 * PARENT_TOP_COUNT));
     let presence = take(VERTEX_COUNT).to_vec();
     let parent_presence = take(PARENT_COUNT).to_vec();
-    let albedo = take(3 * VERTEX_COUNT).as_chunks::<3>().0.to_vec();
+    let albedo = if albedo_bytes(version) == 2 {
+        take(6 * VERTEX_COUNT)
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .map(|a| {
+                [
+                    u16::from_le_bytes([a[0], a[1]]),
+                    u16::from_le_bytes([a[2], a[3]]),
+                    u16::from_le_bytes([a[4], a[5]]),
+                ]
+            })
+            .collect()
+    } else {
+        take(3 * VERTEX_COUNT)
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|a| a.map(albedo_from_u8))
+            .collect()
+    };
     let clarity = take(3 * VERTEX_COUNT).as_chunks::<3>().0.to_vec();
     let roughness = take(VERTEX_COUNT).to_vec();
     let temperature = f32s(take(4 * VERTEX_COUNT));
@@ -863,7 +1007,7 @@ mod tests {
             parent_top: (0..PARENT_TOP_COUNT).map(|i| (i % 29) as f32).collect(),
             presence: (0..VERTEX_COUNT).map(|i| (i % 256) as u8).collect(),
             parent_presence: vec![255; PARENT_COUNT],
-            albedo: vec![[40, 50, 60]; VERTEX_COUNT],
+            albedo: vec![[40, 50, 60].map(albedo_from_u8); VERTEX_COUNT],
             clarity: (0..VERTEX_COUNT)
                 .map(|i| [(i % 7) as u8, (i % 11) as u8, 200])
                 .collect(),
@@ -901,6 +1045,82 @@ mod tests {
     }
 
     #[test]
+    fn version_3_round_trips() {
+        for n in [0, 3] {
+            let mut t = tile(n);
+            t.albedo = (0..VERTEX_COUNT)
+                .map(|i| [(i * 7 + 1) as u16, (i * 13 + 2) as u16, 65535 - i as u16])
+                .collect();
+            for c in [Compression::None, Compression::Zstd] {
+                let b = encode_v3(&t, c);
+                assert_eq!(le_u16(&b, 4), VERSION_ALBEDO_16);
+                assert_eq!(le_u64(&b, 40), block_len_v(3, n) as u64);
+                assert_eq!(decode(&key(), &b), Ok(Sheet::Tile(Box::new(t.clone()))));
+            }
+            assert_eq!(
+                encode_v3(&t, Compression::None).len(),
+                HEADER_LEN + RATE_LEN * n + block_len(n) + 3 * VERTEX_COUNT
+            );
+        }
+        // A version 1 value `v` is held as `257 v`, exactly `v / 255`.
+        let t = tile(1);
+        let b = encode(&t, Compression::None);
+        assert_eq!(le_u16(&b, 4), VERSION);
+        let Ok(Sheet::Tile(d)) = decode(&key(), &b) else {
+            panic!("a sheet")
+        };
+        assert_eq!(d.albedo[0], [40 * 257, 50 * 257, 60 * 257]);
+        assert_eq!(d.albedo_at(0)[0], 40.0 / 255.0);
+        // The same tile as version 3 decodes to the same value, and back.
+        let v3 = encode_v3(&d, Compression::None);
+        assert_eq!(decode(&key(), &v3), Ok(Sheet::Tile(d.clone())));
+        assert_eq!(encode(&d, Compression::None), b);
+        for v in 0..=255u8 {
+            assert_eq!(albedo_to_u8(albedo_from_u8(v)), v);
+            assert_eq!(albedo_ratio(albedo_from_u8(v)), f32::from(v) / 255.0);
+        }
+        // A version 2 tile with a block is version 1 with another number.
+        let mut v2 = b.clone();
+        v2[4] = 2;
+        assert_eq!(decode(&key(), &v2), decode(&key(), &b));
+        // Wrong block length for version 3: the version 1 length.
+        let mut wrong = v3.clone();
+        wrong[40..48].copy_from_slice(&(block_len(1) as u64).to_le_bytes());
+        assert_eq!(
+            decode(&key(), &wrong).unwrap_err().code,
+            codes::SHEET_BLOCK_LENGTH
+        );
+    }
+
+    #[test]
+    fn ends_flag() {
+        let e = encode_empty_ends(&key());
+        assert_eq!(e.len(), HEADER_LEN);
+        assert_eq!(le_u16(&e, 4), VERSION_ENDS);
+        assert_eq!(le_u16(&e, 6), FLAG_EMPTY | FLAG_ENDS);
+        assert_eq!(decode(&key(), &e), Ok(Sheet::Empty(key())));
+        assert!(ends(&e));
+        assert!(!ends(&encode_empty(&key())));
+        assert!(!ends(&encode(&tile(0), Compression::None)));
+        assert!(!ends(&e[..HEADER_LEN - 1]));
+        let mut v3 = e.clone();
+        v3[4] = 3;
+        assert_eq!(decode(&key(), &v3), Ok(Sheet::Empty(key())));
+        let mut v1 = e.clone();
+        v1[4] = 1;
+        assert_eq!(decode(&key(), &v1).unwrap_err().code, codes::SHEET_ENDS);
+        let mut alone = e.clone();
+        alone[6] = FLAG_ENDS as u8;
+        assert_eq!(decode(&key(), &alone).unwrap_err().code, codes::SHEET_ENDS);
+        let mut v4 = e.clone();
+        v4[4] = 4;
+        assert_eq!(
+            decode(&key(), &v4).unwrap_err().code,
+            codes::SHEET_BAD_VERSION
+        );
+    }
+
+    #[test]
     fn rates_stay_uncompressed() {
         let t = tile(2);
         let b = encode(&t, Compression::Zstd);
@@ -932,8 +1152,10 @@ mod tests {
             code(&m)
         };
         assert_eq!(set(3, b"F"), codes::SHEET_BAD_MAGIC);
-        assert_eq!(set(4, &[2]), codes::SHEET_BAD_VERSION);
-        assert_eq!(set(6, &[4]), codes::SHEET_RESERVED_NONZERO);
+        assert_eq!(set(4, &[4]), codes::SHEET_BAD_VERSION);
+        assert_eq!(set(4, &[0]), codes::SHEET_BAD_VERSION);
+        assert_eq!(set(6, &[8]), codes::SHEET_RESERVED_NONZERO);
+        assert_eq!(set(6, &[4]), codes::SHEET_ENDS);
         assert_eq!(set(29, &[1]), codes::SHEET_RESERVED_NONZERO);
         assert_eq!(set(20, &[9]), codes::SHEET_KEY_MISMATCH);
         assert_eq!(set(18, &[0]), codes::SHEET_STATE);

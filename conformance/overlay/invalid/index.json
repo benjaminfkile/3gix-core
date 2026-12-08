@@ -3,7 +3,7 @@
   "vectors": {
     "1051-too-short.bin": 1051,
     "1052-bad-magic.bin": 1052,
-    "1053-version-3.bin": 1053,
+    "1053-version-4.bin": 1053,
     "1054-agitation-version-1.bin": 1054,
     "1054-flag-bit.bin": 1054,
     "1054-reserved.bin": 1054,
@@ -17,6 +17,9 @@
     "1057-block-short.bin": 1057,
     "1057-zstd-truncated.bin": 1057,
     "1081-agitation-only-alone.bin": 1081,
-    "1082-agitation-empty.bin": 1082
+    "1082-agitation-empty.bin": 1082,
+    "1083-ends-version-1.bin": 1083,
+    "1083-ends-version-2.bin": 1083,
+    "1083-ends-without-empty.bin": 1083
   }
 }

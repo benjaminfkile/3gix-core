@@ -2,11 +2,13 @@
 //! (`matter-format.md` section 13, `client-compute.md` section 2.2).
 //!
 //! - `valid/NAME.bin` is a valid sheet tile: no rhythms, 2 rhythms, and 16
-//!   rhythms, each compressed and not, and the empty tile.
+//!   rhythms, each compressed and not, version 3 tiles (16 bit albedo,
+//!   values that are not multiples of 257) compressed and not, the empty
+//!   tile, and the empty tiles flagged ENDS of versions 2 and 3.
 //!   `valid/index.json` maps each file to the key it validates under and
 //!   its rhythm count.
 //! - `invalid/CODE-RULE.bin` breaks exactly one rule of section 13.6
-//!   (codes 1061 to 1075) and is checked under a sheet layer
+//!   (codes 1061 to 1075 and 1079) and is checked under a sheet layer
 //!   (`gx_validate_kind` with `kind` 2). `invalid/index.json` gives the key
 //!   every file is validated under and maps each file name to its code.
 //! - `layer/NAME.bin` with `layer/index.json` are layer kind cases
@@ -25,7 +27,7 @@ use gx_core::matter::{self, Compression, Section};
 use gx_core::overlay;
 use gx_core::registry::{self, Registry};
 use gx_core::sheet::{
-    self, RhythmTerms, SheetTile, State, BLOCK_FIXED_LEN, HEADER_LEN, PARENT_COUNT,
+    self, albedo_from_u8, RhythmTerms, SheetTile, State, BLOCK_FIXED_LEN, HEADER_LEN, PARENT_COUNT,
     PARENT_RHYTHM_COUNT, PARENT_TOP_COUNT, RATE_LEN, RHYTHM_COUNT, TOP_COUNT, VERTEX_COUNT,
 };
 use gx_core::surface;
@@ -62,7 +64,7 @@ fn tile(rhythms: usize) -> SheetTile {
         presence: (0..VERTEX_COUNT).map(|i| (i * 5 % 256) as u8).collect(),
         parent_presence: (0..PARENT_COUNT).map(|i| (i * 11 % 256) as u8).collect(),
         albedo: (0..VERTEX_COUNT)
-            .map(|i| [(i % 233) as u8, (i % 229) as u8, (i % 227) as u8])
+            .map(|i| [(i % 233) as u8, (i % 229) as u8, (i % 227) as u8].map(albedo_from_u8))
             .collect(),
         clarity: (0..VERTEX_COUNT)
             .map(|i| [(i % 191) as u8, (i % 181) as u8, (i % 173) as u8])
@@ -84,6 +86,29 @@ fn tile(rhythms: usize) -> SheetTile {
     }
 }
 
+/// [`tile`] with 16 bit albedo values that are not multiples of 257.
+pub fn tile_v3(rhythms: usize) -> SheetTile {
+    let mut t = tile(rhythms);
+    t.albedo = (0..VERTEX_COUNT)
+        .map(|i| {
+            let v = [
+                (i * 37 + 3) % 65536,
+                (i * 101 + 5) % 65536,
+                (i * 7 + 1000) % 65536,
+            ];
+            v.map(|x| {
+                let x = x as u16;
+                if x.is_multiple_of(257) {
+                    x ^ 1
+                } else {
+                    x
+                }
+            })
+        })
+        .collect();
+    t
+}
+
 fn valid() -> Vec<File> {
     let mut files: Vec<(String, usize, Vec<u8>)> = Vec::new();
     for n in [0usize, 2, 16] {
@@ -99,6 +124,16 @@ fn valid() -> Vec<File> {
         ));
     }
     files.push(("empty".into(), 0, sheet::encode_empty(&key())));
+    files.push(("ends".into(), 0, sheet::encode_empty_ends(&key())));
+    let mut ends_v3 = sheet::encode_empty_ends(&key());
+    ends_v3[4] = 3;
+    files.push(("ends-v3".into(), 0, ends_v3));
+    for (name, c) in [
+        ("v3-raw", Compression::None),
+        ("v3-zstd", Compression::Zstd),
+    ] {
+        files.push((name.into(), 2, sheet::encode_v3(&tile_v3(2), c)));
+    }
     let mut index = BTreeMap::new();
     let mut out = Vec::new();
     for (name, n, bytes) in files {
@@ -133,9 +168,19 @@ fn invalid() -> Vec<File> {
         b.truncate(HEADER_LEN + RATE_LEN)
     });
     add("bad-magic", codes::SHEET_BAD_MAGIC, &raw, &|b| b[3] = b'X');
-    add("version-2", codes::SHEET_BAD_VERSION, &raw, &|b| b[4] = 2);
+    add("version-4", codes::SHEET_BAD_VERSION, &raw, &|b| b[4] = 4);
     add("flag-bit", codes::SHEET_RESERVED_NONZERO, &raw, &|b| {
-        b[6] |= 4
+        b[6] |= 8
+    });
+    let ends = sheet::encode_empty_ends(&key());
+    add("ends-without-empty", codes::SHEET_ENDS, &ends, &|b| {
+        b[6] &= !1
+    });
+    add("ends-version-1", codes::SHEET_ENDS, &ends, &|b| b[4] = 1);
+    add("ends-on-tile", codes::SHEET_ENDS, &raw, &|b| b[6] |= 4);
+    let v3 = sheet::encode_v3(&tile_v3(2), Compression::None);
+    add("v3-block-len", codes::SHEET_BLOCK_LENGTH, &v3, &|b| {
+        b[40..48].copy_from_slice(&(sheet::block_len(2) as u64).to_le_bytes())
     });
     add("reserved", codes::SHEET_RESERVED_NONZERO, &raw, &|b| {
         b[30] = 1
