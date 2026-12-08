@@ -4,7 +4,7 @@
     "1061-rates-short.bin": 1061,
     "1061-too-short.bin": 1061,
     "1062-bad-magic.bin": 1062,
-    "1063-version-2.bin": 1063,
+    "1063-version-4.bin": 1063,
     "1064-flag-bit.bin": 1064,
     "1064-reserved.bin": 1064,
     "1065-frame-id.bin": 1065,
@@ -26,12 +26,16 @@
     "1072-block-len.bin": 1072,
     "1072-block-short.bin": 1072,
     "1072-rhythm-count-block.bin": 1072,
+    "1072-v3-block-len.bin": 1072,
     "1072-zstd-truncated.bin": 1072,
     "1073-parent-top-infinite.bin": 1073,
     "1073-top-nan.bin": 1073,
     "1074-temperature-negative.bin": 1074,
     "1075-parent-rhythm-term-infinite.bin": 1075,
     "1075-rhythm-sine-term-infinite.bin": 1075,
-    "1075-rhythm-term-nan.bin": 1075
+    "1075-rhythm-term-nan.bin": 1075,
+    "1079-ends-on-tile.bin": 1079,
+    "1079-ends-version-1.bin": 1079,
+    "1079-ends-without-empty.bin": 1079
   }
 }

@@ -80,14 +80,16 @@
 //!   [`gx_validate_kind`],
 //!   [`gx_error_name`], [`gx_section_address`], [`gx_manifest_validate`],
 //!   [`gx_epochs_validate`], [`gx_epochs_manifest`],
-//!   [`gx_frame_record_agrees`], and the layer input functions of
+//!   [`gx_frame_record_agrees`], [`gx_overlay_ends`], [`gx_sheet_ends`],
+//!   and the layer input functions of
 //!   `client-compute.md` sections 3, 4.1, 10.3, 10.4, and 10.5:
 //!   [`gx_layer_identity`], [`gx_section_address_v2`],
 //!   [`gx_frames_slot_value`], [`gx_inputs_sha256`], [`gx_input_span_index`],
 //!   [`gx_input_list_validate`], and [`gx_input_list_entry`], declared in
 //!   `include/gx_core.h`.
 //! - WebAssembly exports, on `wasm32` only: `format_version`, `validate`,
-//!   `validate_layer`, `validate_kind`, `decode_chunk_mass`, `section_address`, `manifest_validate`,
+//!   `validate_layer`, `validate_kind`, `overlay_ends`, `sheet_ends`,
+//!   `decode_chunk_mass`, `section_address`, `manifest_validate`,
 //!   `epochs_validate`, `epochs_manifest`,
 //!   `layer_identity`, `section_address_v2`, `frames_slot_value`,
 //!   `inputs_sha256`, `input_span_index`, `input_list_validate`,
@@ -623,6 +625,38 @@ fn frame_record_agrees_ffi(registry_bytes: &[u8], record_bytes: &[u8]) -> i32 {
     }
 }
 
+/// Returns 1 when `bytes` are an overlay tile carrying the ENDS flag
+/// (`matter-format.md` section 12.4), as [`overlay::ends`], and 0
+/// otherwise, also for a null `bytes`. Reads the header alone: meant for
+/// bytes that have been validated.
+///
+/// # Safety
+///
+/// `bytes` must be null or valid for `bytes_len` bytes.
+#[cfg_attr(feature = "exports", no_mangle)]
+pub unsafe extern "C" fn gx_overlay_ends(bytes: *const u8, bytes_len: usize) -> i32 {
+    // SAFETY: the caller guarantees a non-null `bytes` is valid for its
+    // length.
+    let bytes = unsafe { slice(bytes, bytes_len) };
+    i32::from(bytes.is_some_and(overlay::ends))
+}
+
+/// Returns 1 when `bytes` are a sheet tile carrying the ENDS flag
+/// (`matter-format.md` section 13.5), as [`sheet::ends`], and 0 otherwise,
+/// also for a null `bytes`. Reads the header alone: meant for bytes that
+/// have been validated.
+///
+/// # Safety
+///
+/// `bytes` must be null or valid for `bytes_len` bytes.
+#[cfg_attr(feature = "exports", no_mangle)]
+pub unsafe extern "C" fn gx_sheet_ends(bytes: *const u8, bytes_len: usize) -> i32 {
+    // SAFETY: the caller guarantees a non-null `bytes` is valid for its
+    // length.
+    let bytes = unsafe { slice(bytes, bytes_len) };
+    i32::from(bytes.is_some_and(sheet::ends))
+}
+
 /// Returns the short name of an error code, such as `BAD_MAGIC` for 102, as
 /// a pointer to a static NUL-terminated ASCII string. Unknown codes,
 /// including 0, give the empty string. Never returns null.
@@ -1074,6 +1108,22 @@ mod wasm {
         crate::validate::LayerKind::from_number(i64::from(kind))
             .and_then(|k| crate::validate_for_kind(key, bytes, k))
             .map_err(js)
+    }
+
+    /// True when `bytes` are an overlay tile carrying the ENDS flag
+    /// (`matter-format.md` section 12.4). Reads the header alone: meant for
+    /// bytes that have been validated.
+    #[wasm_bindgen]
+    pub fn overlay_ends(bytes: &[u8]) -> bool {
+        crate::overlay::ends(bytes)
+    }
+
+    /// True when `bytes` are a sheet tile carrying the ENDS flag
+    /// (`matter-format.md` section 13.5). Reads the header alone: meant for
+    /// bytes that have been validated.
+    #[wasm_bindgen]
+    pub fn sheet_ends(bytes: &[u8]) -> bool {
+        crate::sheet::ends(bytes)
     }
 
     /// The section address (`client-compute.md` section 3) as lowercase

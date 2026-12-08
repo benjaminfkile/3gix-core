@@ -4,10 +4,11 @@
 //!
 //! - `valid/NAME.bin` is a valid overlay tile, compressed, uncompressed, or
 //!   empty, version 1 or version 2 (with agitation, with agitation only, or
-//!   without agitation). `valid/index.json` maps each file to the key it
+//!   without agitation), version 3 without agitation, and the empty tile of
+//!   version 3 flagged ENDS. `valid/index.json` maps each file to the key it
 //!   validates under.
 //! - `invalid/CODE-RULE.bin` breaks exactly one rule of section 12.5
-//!   (codes 1051 to 1057, 1081, and 1082) under an overlay layer (`gx_validate_layer` with
+//!   (codes 1051 to 1057 and 1081 to 1083) under an overlay layer (`gx_validate_layer` with
 //!   `overlay` 1; under `gx_validate`, bytes without the `3GSO` magic are
 //!   checked as a surface tile). `invalid/index.json` gives the key every
 //!   file is validated under and maps each file name to its code.
@@ -83,7 +84,9 @@ fn version2_plain() -> Vec<u8> {
 
 fn valid() -> Vec<File> {
     let level0 = SurfaceKey::new(7, 0, 0, 0, 0).expect("fixed key");
-    let files: [(&str, SurfaceKey, Vec<u8>); 8] = [
+    let mut version3_plain = overlay::encode(&tile(), Compression::None);
+    version3_plain[4] = 3;
+    let files: [(&str, SurfaceKey, Vec<u8>); 10] = [
         ("raw", key(), overlay::encode(&tile(), Compression::None)),
         ("zstd", key(), overlay::encode(&tile(), Compression::Zstd)),
         (
@@ -103,6 +106,8 @@ fn valid() -> Vec<File> {
         ),
         ("version2-plain", key(), version2_plain()),
         ("empty", key(), overlay::encode_empty(&key())),
+        ("version3-plain", key(), version3_plain),
+        ("ends", key(), overlay::encode_empty_ends(&key())),
         (
             "module-level0",
             level0,
@@ -143,7 +148,13 @@ fn invalid() -> Vec<File> {
     add("bad-magic", codes::OVERLAY_BAD_MAGIC, &raw, &|b| {
         b[3] = b'X'
     });
-    add("version-3", codes::OVERLAY_BAD_VERSION, &raw, &|b| b[4] = 3);
+    add("version-4", codes::OVERLAY_BAD_VERSION, &raw, &|b| b[4] = 4);
+    let ends = overlay::encode_empty_ends(&key());
+    add("ends-without-empty", codes::OVERLAY_ENDS, &ends, &|b| {
+        b[6] &= !1
+    });
+    add("ends-version-2", codes::OVERLAY_ENDS, &ends, &|b| b[4] = 2);
+    add("ends-version-1", codes::OVERLAY_ENDS, &ends, &|b| b[4] = 1);
     add("flag-bit", codes::OVERLAY_RESERVED_NONZERO, &raw, &|b| {
         b[6] |= 4
     });

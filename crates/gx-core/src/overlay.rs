@@ -10,8 +10,8 @@
 //!
 //! # Layout (sections 12.2 to 12.4)
 //!
-//! A 32-byte header (magic `3GSO`, version 1 or 2, flags EMPTY, ZSTD,
-//! AGITATION, and AGITATION_ONLY, the tile's key fields, `block_len`), then
+//! A 32-byte header (magic `3GSO`, version 1, 2, or 3, flags EMPTY, ZSTD,
+//! AGITATION, AGITATION_ONLY, and ENDS, the tile's key fields, `block_len`), then
 //! the block: coverage, albedo (three bytes per vertex, long to short
 //! wavelength, as section 10.3), and roughness at the [`TILE_VERTICES`]
 //! squared vertices, then the same three at the parent's values at the
@@ -19,9 +19,17 @@
 //! read as `value / 255`, and every `u8` is valid. An empty tile is the
 //! header alone with EMPTY set.
 //!
+//! # ENDS (version 3, sections 12.4 and 12.5)
+//!
+//! An empty tile of version 3 may also set ENDS ([`encode_empty_ends`]):
+//! the layer says every tile below this one is empty too, and a client
+//! never asks for them (`client-compute.md` section 2.4). ENDS is valid
+//! only in version 3 and only with EMPTY (1083 otherwise); [`ends`] reads
+//! the flag. A version 3 tile follows every version 2 rule.
+//!
 //! # Agitation (version 2, sections 12.2, 12.3, and 12.5)
 //!
-//! With AGITATION set (version 2 only, never with EMPTY) three channels
+//! With AGITATION set (versions 2 and 3, never with EMPTY) three channels
 //! follow the parent values, at the tile's vertices: agitation height
 //! (`u8`, [`agitation_height`]), agitation length (`u8`,
 //! [`agitation_length`]), and agitation direction (`i8 x 3`, a vector in
@@ -58,6 +66,10 @@ pub const VERSION: u16 = 1;
 /// Overlay tile format version of a tile with agitation (section 12.2).
 pub const VERSION_AGITATION: u16 = 2;
 
+/// Overlay tile format version that adds the ENDS flag (sections 12.2 and
+/// 12.4), written by [`encode_empty_ends`].
+pub const VERSION_ENDS: u16 = 3;
+
 /// Magic bytes `3GSO`.
 pub const MAGIC: [u8; 4] = *b"3GSO";
 
@@ -70,13 +82,17 @@ pub const FLAG_EMPTY: u16 = 1;
 /// Flag: the block is one zstd frame.
 pub const FLAG_ZSTD: u16 = 2;
 
-/// Flag (version 2 only, never with EMPTY): the agitation channels follow
+/// Flag (versions 2 and 3, never with EMPTY): the agitation channels follow
 /// the parent values.
 pub const FLAG_AGITATION: u16 = 4;
 
 /// Flag (only with AGITATION): the albedo and roughness are stored but not
 /// composited.
 pub const FLAG_AGITATION_ONLY: u16 = 8;
+
+/// Flag (version 3 only, only with EMPTY): every tile of the layer below
+/// this one is empty too (section 12.4).
+pub const FLAG_ENDS: u16 = 16;
 
 /// Block length without agitation, bytes (section 12.3).
 pub const BLOCK_LEN: usize = 5 * VERTEX_COUNT + 5 * PARENT_COUNT;
@@ -212,6 +228,21 @@ pub fn encode_empty(key: &SurfaceKey) -> Vec<u8> {
     header(key, VERSION, FLAG_EMPTY, 0)
 }
 
+/// The bytes of an empty overlay tile of version 3 flagged ENDS (section
+/// 12.4): the header alone with EMPTY and ENDS set. The layer says every
+/// tile below `key` is empty too.
+pub fn encode_empty_ends(key: &SurfaceKey) -> Vec<u8> {
+    header(key, VERSION_ENDS, FLAG_EMPTY | FLAG_ENDS, 0)
+}
+
+/// True when `bytes` carry the ENDS flag (section 12.4). Reads the header
+/// alone (the length, the magic, and the flag bit) and is meant for bytes
+/// that have been validated: then it is true exactly for a valid empty
+/// tile of version 3 flagged ENDS.
+pub fn ends(bytes: &[u8]) -> bool {
+    bytes.len() >= HEADER_LEN && is_overlay(bytes) && le_u16(bytes, 6) & FLAG_ENDS != 0
+}
+
 /// The bytes of `tile` (sections 12.2 and 12.3), the block compressed at
 /// [`ZSTD_LEVEL`] or not: version 1 without agitation, version 2 with
 /// AGITATION (and AGITATION_ONLY when set) with it.
@@ -271,12 +302,14 @@ pub fn validate(key: &SurfaceKey, bytes: &[u8]) -> Result<(), ValidationError> {
 }
 
 /// Decodes and validates `bytes` submitted under `key` (section 12.5):
-/// length, magic, version (1 or 2), reserved fields and flag bits, the
-/// agitation flags (AGITATION_ONLY only with AGITATION, 1081; AGITATION
-/// never with EMPTY, 1082), key fields, then the EMPTY rules or the block
-/// length with or without the agitation channels and the zstd frame (codes
-/// 1051 to 1057). In version 1 the AGITATION and AGITATION_ONLY bits are
-/// unknown flag bits (1054).
+/// length, magic, version (1, 2, or 3), reserved fields and flag bits, ENDS
+/// (only in version 3 and only with EMPTY, 1083), the agitation flags
+/// (AGITATION_ONLY only with AGITATION, 1081; AGITATION never with EMPTY,
+/// 1082), key fields, then the EMPTY rules or the block length with or
+/// without the agitation channels and the zstd frame (codes 1051 to 1057).
+/// In version 1 the AGITATION and AGITATION_ONLY bits are unknown flag bits
+/// (1054). A tile flagged ENDS decodes as [`Overlay::Empty`], as a plain
+/// empty tile does.
 pub fn decode(key: &SurfaceKey, bytes: &[u8]) -> Result<Overlay, ValidationError> {
     let err = |code, reason: String| Err(ValidationError::new(code, reason));
     if bytes.len() < HEADER_LEN {
@@ -289,22 +322,28 @@ pub fn decode(key: &SurfaceKey, bytes: &[u8]) -> Result<Overlay, ValidationError
         return err(codes::OVERLAY_BAD_MAGIC, "magic is not 3GSO".into());
     }
     let version = le_u16(bytes, 4);
-    if version != VERSION && version != VERSION_AGITATION {
+    if !(VERSION..=VERSION_ENDS).contains(&version) {
         return err(
             codes::OVERLAY_BAD_VERSION,
-            format!("format_version: {version}, this library reads 1 and 2"),
+            format!("format_version: {version}, this library reads 1, 2, and 3"),
         );
     }
     let flags = le_u16(bytes, 6);
     let known = if version == VERSION {
-        FLAG_EMPTY | FLAG_ZSTD
+        FLAG_EMPTY | FLAG_ZSTD | FLAG_ENDS
     } else {
-        FLAG_EMPTY | FLAG_ZSTD | FLAG_AGITATION | FLAG_AGITATION_ONLY
+        FLAG_EMPTY | FLAG_ZSTD | FLAG_AGITATION | FLAG_AGITATION_ONLY | FLAG_ENDS
     };
     if flags & !known != 0 || le_u16(bytes, 18) != 0 {
         return err(
             codes::OVERLAY_RESERVED_NONZERO,
             format!("reserved field or flag bit set for version {version}"),
+        );
+    }
+    if flags & FLAG_ENDS != 0 && (version < VERSION_ENDS || flags & FLAG_EMPTY == 0) {
+        return err(
+            codes::OVERLAY_ENDS,
+            format!("ENDS is set on a tile of version {version} or without EMPTY"),
         );
     }
     let agitation = flags & FLAG_AGITATION != 0;
@@ -610,6 +649,42 @@ mod tests {
     }
 
     #[test]
+    fn ends_flag() {
+        let e = encode_empty_ends(&key());
+        assert_eq!(e.len(), HEADER_LEN);
+        assert_eq!(le_u16(&e, 4), VERSION_ENDS);
+        assert_eq!(le_u16(&e, 6), FLAG_EMPTY | FLAG_ENDS);
+        assert_eq!(decode(&key(), &e), Ok(Overlay::Empty(key())));
+        assert!(ends(&e));
+        assert!(!ends(&encode_empty(&key())));
+        assert!(!ends(&encode(&tile(), Compression::None)));
+        assert!(!ends(&e[..HEADER_LEN - 1]));
+        let code = |b: &[u8]| decode(&key(), b).unwrap_err().code;
+        for v in [1u8, 2] {
+            let mut m = e.clone();
+            m[4] = v;
+            assert_eq!(code(&m), codes::OVERLAY_ENDS, "{v}");
+        }
+        let mut alone = e.clone();
+        alone[6] = FLAG_ENDS as u8;
+        assert_eq!(code(&alone), codes::OVERLAY_ENDS);
+        let mut v4 = e.clone();
+        v4[4] = 4;
+        assert_eq!(code(&v4), codes::OVERLAY_BAD_VERSION);
+        // A version 3 tile follows every version 2 rule.
+        let mut a = encode(&agitated(false), Compression::None);
+        a[4] = 3;
+        assert!(matches!(decode(&key(), &a), Ok(Overlay::Tile(_))));
+        a[6] |= FLAG_ENDS as u8;
+        assert_eq!(code(&a), codes::OVERLAY_ENDS);
+        let mut p = encode_empty(&key());
+        p[4] = 3;
+        assert_eq!(decode(&key(), &p), Ok(Overlay::Empty(key())));
+        p[6] |= FLAG_AGITATION as u8;
+        assert_eq!(code(&p), codes::OVERLAY_AGITATION_EMPTY);
+    }
+
+    #[test]
     fn rules() {
         let b = encode(&tile(), Compression::None);
         let code = |b: &[u8]| decode(&key(), b).unwrap_err().code;
@@ -618,7 +693,7 @@ mod tests {
         m[3] = b'F';
         assert_eq!(code(&m), codes::OVERLAY_BAD_MAGIC);
         let mut m = b.clone();
-        m[4] = 3;
+        m[4] = 4;
         assert_eq!(code(&m), codes::OVERLAY_BAD_VERSION);
         let mut m = b.clone();
         m[4] = 0;
@@ -729,7 +804,7 @@ mod tests {
         v1[4] = 1;
         assert_eq!(code(&v1), codes::OVERLAY_RESERVED_NONZERO);
         assert_eq!(
-            code(&set_flags(&ag, 16 | 4)),
+            code(&set_flags(&ag, 32 | 4)),
             codes::OVERLAY_RESERVED_NONZERO
         );
         // AGITATION_ONLY needs AGITATION.

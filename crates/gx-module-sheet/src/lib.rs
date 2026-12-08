@@ -101,7 +101,7 @@ pub fn sheet_tile(key: &SurfaceKey) -> SheetTile {
         parent_top: vec![TOP; PARENT_TOP_COUNT],
         presence: vec![255; VERTEX_COUNT],
         parent_presence: vec![255; PARENT_COUNT],
-        albedo: vec![ALBEDO; VERTEX_COUNT],
+        albedo: vec![ALBEDO.map(sheet::albedo_from_u8); VERTEX_COUNT],
         clarity: vec![CLARITY; VERTEX_COUNT],
         roughness: vec![ROUGHNESS; VERTEX_COUNT],
         temperature: vec![TEMPERATURE; VERTEX_COUNT],

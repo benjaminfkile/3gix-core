@@ -7,7 +7,9 @@
 //! `NAME.tiles.bin`, `NAME.sha256`, and `index.json` with each key and
 //! hash) as `module-overlay/` does: the empty registry, frame record, and
 //! section, a level-0 tile, a deep tile, a tile across a cap's or band's
-//! edge where the module has one, an empty tile where the module has one,
+//! edge where the module has one, an empty tile where the module has one
+//! (for `module-sheet-solid/` flagged ENDS, with a key that gets ENDS and
+//! a key below it),
 //! and a tile of another frame. Every answer passes the layer check of its
 //! layer kind, and the generator checks each case is what its name says.
 
@@ -36,8 +38,11 @@ enum Fill {
     Full,
     /// Some vertex between 0 and 255: across an edge.
     Edge,
-    /// The empty tile.
+    /// The empty tile without ENDS.
     Empty,
+    /// The empty tile flagged ENDS (`matter-format.md` sections 12.4 and
+    /// 13.5).
+    Ends,
 }
 
 /// The presence or coverage bytes of a surface answer, `None` when empty.
@@ -75,6 +80,7 @@ fn module_files<M: Module>(dir: &str, kind: LayerKind, cases: &[(&str, &str, Fil
         );
         let got = match chunk {
             ChunkKey::Surface(s) => match fill_of(&s, &section, kind) {
+                None if sheet::ends(&section) || overlay::ends(&section) => Fill::Ends,
                 None => Fill::Empty,
                 Some(v) if v.iter().all(|&b| b == 255) => Fill::Full,
                 Some(v) if v.iter().any(|&b| b > 0 && b < 255) => Fill::Edge,
@@ -129,8 +135,10 @@ pub fn files() -> Vec<File> {
             ("04-level-0", "s-7-4-0-0-0", Fill::Edge),
             ("05-deep", "s-7-4-6-32-32", Fill::Full),
             ("06-cap-edge", "s-7-4-2-2-1", Fill::Edge),
-            ("07-empty", "s-7-0-0-0-0", Fill::Empty),
+            ("07-empty", "s-7-0-0-0-0", Fill::Ends),
             ("08-other-frame", "s-3-5-2-1-2", Fill::Edge),
+            ("09-ends", "s-7-4-2-0-3", Fill::Ends),
+            ("10-below-ends", "s-7-4-4-1-14", Fill::Ends),
         ]),
     ));
     out.extend(module_files::<AgitationModule>(

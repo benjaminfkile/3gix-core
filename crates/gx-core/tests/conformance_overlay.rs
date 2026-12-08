@@ -3,11 +3,13 @@
 //!
 //! Every valid tile must validate under its key through [`overlay::validate`],
 //! the top-level validator, and `gx_validate`, and decode and re-encode to
-//! the same bytes (a version 2 tile without agitation re-encodes as the
-//! version 1 tile it reads as). Every file in `invalid/index.json` must
+//! the same bytes (a version 2 or 3 tile without agitation re-encodes as
+//! the version 1 tile it reads as, the tile flagged ENDS through
+//! [`overlay::encode_empty_ends`]); [`overlay::ends`] and `gx_overlay_ends`
+//! must be true exactly for the tile flagged ENDS. Every file in `invalid/index.json` must
 //! fail with its code under an overlay layer (under `gx_validate`, bytes
 //! without the `3GSO` magic are checked as a surface tile and fail with
-//! 981), and every code from 1051 to 1057, 1081, and 1082 must have a
+//! 981), and every code from 1051 to 1057 and 1081 to 1083 must have a
 //! file. Every case of
 //! `layer/index.json` must give its code through [`validate_for_layer`] and
 //! `gx_validate_layer`, and codes 1058 and 1059 must each have a case.
@@ -18,7 +20,7 @@ use std::path::{Path, PathBuf};
 use gx_core::key::{ChunkKey, SurfaceKey};
 use gx_core::matter::Compression;
 use gx_core::overlay::{self, Overlay, FLAG_ZSTD};
-use gx_core::{gx_validate, gx_validate_layer, validate, validate_for_layer};
+use gx_core::{gx_overlay_ends, gx_validate, gx_validate_layer, validate, validate_for_layer};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -82,7 +84,16 @@ fn valid_tiles() {
         let k = surface_key(key);
         assert_eq!(validate(key, &bytes), Ok(()), "{file}");
         assert_eq!(ffi_validate(key, &bytes), 0, "{file}");
+        let ends = overlay::ends(&bytes);
+        // SAFETY: the pointer is valid for its length.
+        assert_eq!(
+            unsafe { gx_overlay_ends(bytes.as_ptr(), bytes.len()) },
+            i32::from(ends),
+            "{file}"
+        );
+        assert_eq!(ends, file.starts_with("ends"), "{file}");
         match overlay::decode(&k, &bytes).expect(file) {
+            Overlay::Empty(e) if ends => assert_eq!(overlay::encode_empty_ends(&e), bytes),
             Overlay::Empty(e) => assert_eq!(overlay::encode_empty(&e), bytes),
             Overlay::Tile(t) => {
                 let flags = u16::from_le_bytes([bytes[6], bytes[7]]);
@@ -127,7 +138,7 @@ fn invalid_tiles() {
         );
         seen.insert(code);
     }
-    assert_eq!(seen, (1051..=1057).chain([1081, 1082]).collect());
+    assert_eq!(seen, (1051..=1057).chain([1081, 1082, 1083]).collect());
 }
 
 #[test]

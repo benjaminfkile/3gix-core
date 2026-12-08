@@ -73,6 +73,20 @@ pub struct SurfaceKey {
 }
 
 impl SurfaceKey {
+    /// True when this key lies below `other`: the same frame and face, a
+    /// finer level, and this key's square inside the other's
+    /// (`x >> (level - other.level) == other.x`, the same for `y`). Never
+    /// true for the key itself. The keys an ENDS tile covers
+    /// (`matter-format.md` sections 12.4 and 13.5).
+    pub fn is_below(&self, other: &SurfaceKey) -> bool {
+        if self.frame_id != other.frame_id || self.face != other.face || self.level <= other.level {
+            return false;
+        }
+        let d = u32::from(self.level - other.level);
+        self.x.checked_shr(d).unwrap_or(0) == other.x
+            && self.y.checked_shr(d).unwrap_or(0) == other.y
+    }
+
     /// A checked surface key.
     pub fn new(frame_id: u64, face: u8, level: u8, x: u32, y: u32) -> Result<SurfaceKey, KeyError> {
         if face >= SURFACE_FACES {
@@ -489,6 +503,24 @@ impl CellKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_below() {
+        let k =
+            |f: u64, face: u8, l: u8, x: u32, y: u32| SurfaceKey::new(f, face, l, x, y).unwrap();
+        let top = k(9, 3, 2, 1, 2);
+        assert!(!top.is_below(&top));
+        assert!(k(9, 3, 3, 2, 4).is_below(&top));
+        assert!(k(9, 3, 3, 3, 5).is_below(&top));
+        assert!(k(9, 3, 5, 15, 23).is_below(&top));
+        assert!(!k(9, 3, 3, 4, 4).is_below(&top));
+        assert!(!k(9, 3, 3, 2, 6).is_below(&top));
+        assert!(!k(9, 2, 3, 2, 4).is_below(&top));
+        assert!(!k(8, 3, 3, 2, 4).is_below(&top));
+        assert!(!k(9, 3, 1, 0, 1).is_below(&top));
+        assert!(!top.is_below(&k(9, 3, 3, 2, 4)));
+        assert!(k(9, 3, 4, 0, 0).is_below(&k(9, 3, 0, 0, 0)));
+    }
 
     fn parse(s: &str) -> Result<ChunkKey, KeyError> {
         s.parse()
