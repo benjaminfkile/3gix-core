@@ -1,0 +1,39 @@
+{
+  "cases": {
+    "gas-empty-under-overlay.bin": {
+      "code": 1106,
+      "key": "s-5-3-2-1-2",
+      "kind": 1
+    },
+    "gas-empty-under-plain.bin": {
+      "code": 1106,
+      "key": "s-5-3-2-1-2",
+      "kind": 0
+    },
+    "gas-empty-under-sheet.bin": {
+      "code": 0,
+      "key": "s-5-3-2-1-2",
+      "kind": 2
+    },
+    "gas-ends-under-sheet.bin": {
+      "code": 0,
+      "key": "s-5-3-2-1-2",
+      "kind": 2
+    },
+    "gas-under-overlay.bin": {
+      "code": 1106,
+      "key": "s-5-3-2-1-2",
+      "kind": 1
+    },
+    "gas-under-plain.bin": {
+      "code": 1106,
+      "key": "s-5-3-2-1-2",
+      "kind": 0
+    },
+    "gas-under-sheet.bin": {
+      "code": 0,
+      "key": "s-5-3-2-1-2",
+      "kind": 2
+    }
+  }
+}

@@ -104,7 +104,7 @@ The module must return the same bytes for the same request and tiles on every ma
 
 - No clock, no randomness, no environment. There are no imports, so these are unavailable anyway.
 - No hash map iteration into the output. Use sorted vectors or `BTreeMap`.
-- No platform math library: use `gx_core::detmath` for `exp`, `expm1`, `sin`, `cos`, and `tan`. Plain `+`, `-`, `*`, `/`, and `sqrt` are correctly rounded and safe.
+- No platform math library: use `gx_core::detmath` for `exp`, `expm1`, `ln`, `sin`, `cos`, and `tan`. Plain `+`, `-`, `*`, `/`, and `sqrt` are correctly rounded and safe.
 - No threads and no relaxed SIMD. Fixed-width SIMD is allowed.
 - Output never depends on the memory or time limit.
 

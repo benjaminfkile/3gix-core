@@ -89,5 +89,5 @@ A frame's `angular_velocity` is relative to inertial axes, in the frame's own ax
 ## How the determinism is kept
 
 - Only `+`, `-`, `*`, `/`, `sqrt`, `round`, and `floor`-like truncation, all exact or correctly rounded in IEEE 754.
-- `exp`, `expm1`, `sin`, `cos`, and `tan` are written out in a private module (`detmath`): range reduction by an exactly split `ln 2`, a fixed-length Taylor series in Horner form, and scaling by an exact power of two. The platform math library is never called by a law.
+- `exp`, `expm1`, `ln`, `sin`, `cos`, and `tan` are written out in a public module (`detmath`): range reduction by an exactly split `ln 2`, a fixed-length Taylor series in Horner form, and scaling by an exact power of two; `ln` takes the power of two from the bit pattern and sums the series of `2 atanh((m - 1) / (m + 1))` to a fixed length. The platform math library is never called by a law.
 - Every sum runs in a fixed order with plain operators: no fused multiply add, no SIMD reductions, no hash map iteration.

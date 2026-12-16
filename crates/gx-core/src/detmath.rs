@@ -1,6 +1,6 @@
 //! Deterministic elementary functions for the laws.
 //!
-//! The platform `exp`, `sin`, `cos`, and `tan` come from the system math library, whose
+//! The platform `exp`, `ln`, `sin`, `cos`, and `tan` come from the system math library, whose
 //! last bit differs between platforms. The laws in [`crate::radiance`],
 //! [`crate::extinction`], and [`crate::lod`], and the rotation law in
 //! [`crate::rotation`] need those functions and are held
@@ -71,6 +71,46 @@ pub fn expm1(x: f64) -> f64 {
     } else {
         exp(x) - 1.0
     }
+}
+
+/// `ln(x)`, the natural logarithm.
+///
+/// Splits `x = m * 2^k` from its bit pattern with `m` in `[sqrt(1/2),
+/// sqrt(2))` (subnormal `x` are first scaled by `2^54`), then sums
+/// `ln(m) = 2 atanh(s)`, `s = (m - 1) / (m + 1)`, to the `s^27` term in
+/// Horner form and adds `k ln 2` in two parts. Returns NaN for NaN and
+/// for `x < 0`, minus infinity for 0, and infinity for infinity.
+pub fn ln(x: f64) -> f64 {
+    if x.is_nan() || x < 0.0 {
+        return f64::NAN;
+    }
+    if x == 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    if x == f64::INFINITY {
+        return x;
+    }
+    let (x, mut k) = if x < f64::MIN_POSITIVE {
+        (x * pow2(54), -54i64)
+    } else {
+        (x, 0i64)
+    };
+    let bits = x.to_bits();
+    k += ((bits >> 52) & 0x7ff) as i64 - 1023;
+    let mut m = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
+    if m > core::f64::consts::SQRT_2 {
+        m *= 0.5;
+        k += 1;
+    }
+    let s = (m - 1.0) / (m + 1.0);
+    let s2 = s * s;
+    let mut acc = 0.0;
+    for n in (1..=13u32).rev() {
+        acc = s2 * (1.0 / f64::from(2 * n + 1) + acc);
+    }
+    let ln_m = 2.0 * s + 2.0 * s * acc;
+    let k = k as f64;
+    k * LN2_HI + (k * LN2_LO + ln_m)
 }
 
 /// `tan(x)` for `|x| < pi / 2`, from the Taylor series of sine and cosine
@@ -152,6 +192,44 @@ mod tests {
         assert_eq!(exp(-1000.0), 0.0);
         assert!(exp(f64::NAN).is_nan());
         assert!(close(exp(-1.0), (-1.0f64).exp(), 1e-15));
+    }
+
+    #[test]
+    fn ln_matches_known_values() {
+        assert_eq!(ln(1.0), 0.0);
+        assert!(close(ln(2.0), core::f64::consts::LN_2, 2e-16));
+        assert!(close(ln(10.0), core::f64::consts::LN_10, 2e-16));
+        assert!(close(ln(core::f64::consts::E), 1.0, 2e-16));
+        assert!(close(ln(0.5), -core::f64::consts::LN_2, 2e-16));
+        assert!(close(ln(1e-310), -310.0 * core::f64::consts::LN_10, 1e-15));
+        assert!(close(ln(f64::MAX), 709.782712893384, 1e-15));
+        assert!(ln(-1.0).is_nan());
+        assert!(ln(f64::NAN).is_nan());
+        assert_eq!(ln(0.0), f64::NEG_INFINITY);
+        assert_eq!(ln(f64::INFINITY), f64::INFINITY);
+    }
+
+    #[test]
+    fn ln_matches_std_and_inverts_exp() {
+        let mut x = 1e-300;
+        while x < 1e300 {
+            assert!(
+                (ln(x) - x.ln()).abs() <= 4e-16 * x.ln().abs().max(1.0),
+                "ln({x})"
+            );
+            x *= 1.731;
+        }
+        let mut y = -700.0;
+        while y < 700.0 {
+            assert!(
+                (ln(exp(y)) - y).abs() <= 4e-15 * y.abs().max(1.0),
+                "ln(exp({y}))"
+            );
+            y += 0.917;
+        }
+        for x in [0.75, 0.999, 1.001, 1.25, 1.41, 1.415] {
+            assert!((ln(x) - x.ln()).abs() <= 4e-16, "ln({x})");
+        }
     }
 
     #[test]

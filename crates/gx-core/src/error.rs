@@ -32,6 +32,7 @@
 //! | 1051 to 1059 | overlay tiles and the layer-aware check (`matter-format.md` section 12, `client-compute.md` section 2.2) |
 //! | 1061 to 1079 | sheet tiles and the layer kinds (`matter-format.md` section 13, `client-compute.md` section 2.2) |
 //! | 1081 to 1089 | overlay tiles version 2, agitation, and version 3, ENDS (`matter-format.md` sections 12.2, 12.4, and 12.5) |
+//! | 1091 to 1109 | gas tiles and the layer kinds (`matter-format.md` section 14, `client-compute.md` section 2.2) |
 //!
 //! The full table with the check order lives in `docs/errors.md`. A code
 //! never changes meaning once published. New rules get new codes.
@@ -656,6 +657,50 @@ pub mod codes {
         /// An overlay tile has ENDS without EMPTY, or in a version before 3
         /// (`matter-format.md` sections 12.4 and 12.5).
         OVERLAY_ENDS = 1083;
+
+        // 1091 to 1109: gas tiles (`matter-format.md` section 14) and the
+        // layer kinds (`client-compute.md` section 2.2). Checked by `gas`
+        // and `validate::validate_for_kind`.
+
+        /// Fewer bytes than the 88-byte gas tile header, or than the header
+        /// and the heights it counts.
+        GAS_TOO_SHORT = 1091;
+        /// The magic is not `3GSG`.
+        GAS_BAD_MAGIC = 1092;
+        /// `format_version` is not 1.
+        GAS_BAD_VERSION = 1093;
+        /// A reserved field (byte 19, bytes 28 to 31, bytes 72 to 87) or an
+        /// unknown flag bit is set.
+        GAS_RESERVED_NONZERO = 1094;
+        /// A gas tile has ENDS without EMPTY.
+        GAS_ENDS = 1095;
+        /// `frame_id`, `face`, `level`, `x`, or `y` differs from the key.
+        GAS_KEY_MISMATCH = 1096;
+        /// An EMPTY tile has the ZSTD flag, a field after `y` that is not 0,
+        /// or bytes after the header.
+        GAS_EMPTY_INVALID = 1097;
+        /// The height count is not 2 to 32.
+        GAS_HEIGHT_COUNT = 1098;
+        /// An attenuation is not finite and at least 0.
+        GAS_ATTENUATION = 1099;
+        /// An albedo is not in 0 to 1.
+        GAS_ALBEDO = 1100;
+        /// `forward` is not finite, above -1, and below 1.
+        GAS_FORWARD = 1101;
+        /// The temperature is not finite and at least 0.
+        GAS_TEMPERATURE = 1102;
+        /// A height is not finite, or the heights are not strictly
+        /// ascending.
+        GAS_HEIGHTS = 1103;
+        /// `block_len` is not the block length for the height count, or the
+        /// bytes after the heights, or the zstd frame's content, are not the
+        /// block.
+        GAS_BLOCK_LENGTH = 1104;
+        /// A density is not finite and at least 0.
+        GAS_DENSITY = 1105;
+        /// A gas tile under a surface key of a layer that is not a sheet
+        /// layer.
+        GAS_NOT_SHEET_LAYER = 1106;
     }
 }
 

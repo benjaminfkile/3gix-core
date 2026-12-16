@@ -1,6 +1,6 @@
 //! Regenerates the matter section, frame registry, hub container, section
 //! address, source manifest, epoch index, frame record, overlay tile, sheet
-//! tile, module request and tile, example
+//! tile, gas tile, module request and tile, example
 //! module, integrator, and light-time conformance vectors.
 //!
 //! Usage: `conformance-gen OUT_DIR`. Writes `OUT_DIR/matter/valid/`,
@@ -10,7 +10,7 @@
 //! `OUT_DIR/input-list/` ([`input_list`]), `OUT_DIR/manifest/` ([`manifest`]),
 //! `OUT_DIR/epochs/` ([`epochs`]), `OUT_DIR/frame-record/` ([`frame_record`]),
 //! `OUT_DIR/overlay/` and `OUT_DIR/module-overlay/` ([`overlay`]),
-//! `OUT_DIR/sheet/` ([`sheet`]),
+//! `OUT_DIR/sheet/` ([`sheet`]), `OUT_DIR/gas/` ([`gas`]),
 //! `OUT_DIR/module-io/` ([`module_io`]), `OUT_DIR/module/` ([`module`]),
 //! `OUT_DIR/module-v2/` and `OUT_DIR/module-frame/` ([`module_v2`]),
 //! `OUT_DIR/module-sheet/`, `OUT_DIR/module-sheet-solid/`, and
@@ -56,6 +56,7 @@ mod address_v2;
 mod container;
 mod epochs;
 mod frame_record;
+mod gas;
 mod input_list;
 mod integrate;
 mod light;
@@ -945,6 +946,7 @@ fn generate() -> Vec<File> {
     files.extend(frame_record::files());
     files.extend(overlay::files());
     files.extend(sheet::files());
+    files.extend(gas::files());
     files.extend(module_io::files());
     files.extend(module::files());
     files.extend(module_v2::files());

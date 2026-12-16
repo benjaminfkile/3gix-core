@@ -8,6 +8,7 @@
  *                  FRAME_REGISTRY FRAME_RECORD DISAGREEING_RECORD
  *                  OVERLAY_TILE SURFACE_TILE SHEET_TILE
  *                  OVERLAY_ENDS_TILE SHEET_ENDS_TILE
+ *                  GAS_TILE GAS_ENDS_TILE
  *
  * Calls gx_format_version, then gx_validate with a valid registry vector
  * (registry format version 2), a valid matter vector (matter format
@@ -28,7 +29,10 @@
  * unknown kind (matter-format.md section 13.6), and gx_overlay_ends and
  * gx_sheet_ends on the tiles flagged ENDS of conformance/overlay/valid/ and
  * conformance/sheet/valid/, the tiles without it, and NULL
- * (matter-format.md sections 12.4 and 13.5).
+ * (matter-format.md sections 12.4 and 13.5), and gx_validate,
+ * gx_validate_kind, and gx_gas_ends on a gas tile and an empty gas tile
+ * flagged ENDS of conformance/gas/valid/ under each layer kind
+ * (matter-format.md sections 14.6 and 14.7).
  * Run by scripts/ci.sh. Exits 0 when every check passes.
  */
 
@@ -126,11 +130,12 @@ static int32_t validate(const char* key, const uint8_t* bytes, size_t len,
 }
 
 int main(int argc, char** argv) {
-    if (argc != 17) {
+    if (argc != 19) {
         fputs("usage: abi_check REGISTRY_VECTOR MATTER_VECTOR MATTER_KEY "
               "REGISTRY_V1_VECTOR MANIFEST_VECTOR BAD_MANIFEST_VECTOR "
               "EPOCHS_VECTOR BAD_EPOCHS_VECTOR FRAME_REGISTRY FRAME_RECORD "
-              "DISAGREEING_RECORD OVERLAY_TILE SURFACE_TILE SHEET_TILE\n",
+              "DISAGREEING_RECORD OVERLAY_TILE SURFACE_TILE SHEET_TILE "
+              "OVERLAY_ENDS_TILE SHEET_ENDS_TILE GAS_TILE GAS_ENDS_TILE\n",
               stderr);
         return 2;
     }
@@ -397,6 +402,40 @@ int main(int argc, char** argv) {
         free(ov);
         free(ove);
         free(she);
+    }
+
+    /* Gas tiles under each layer kind, and ENDS on them. */
+    {
+        const char* ok = "s-5-3-2-1-2";
+        size_t g_len = 0;
+        size_t ge_len = 0;
+        uint8_t* g = read_file(argv[17], &g_len);
+        uint8_t* ge = read_file(argv[18], &ge_len);
+        check(gx_validate((const uint8_t*)ok, strlen(ok), g, g_len, err, sizeof err) == 0,
+              "gas tile validates under a surface key");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), g, g_len, 2, err,
+                               sizeof err) == 0,
+              "gas tile validates under a sheet layer");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), ge, ge_len, 2, err,
+                               sizeof err) == 0,
+              "gas tile flagged ENDS validates under a sheet layer");
+        rc = gx_validate_kind((const uint8_t*)ok, strlen(ok), g, g_len, 0, err, sizeof err);
+        printf("      gas tile under a plain layer: %d %s: %s\n", (int)rc,
+               gx_error_name(rc), err);
+        check(rc == 1106 && strcmp(gx_error_name(rc), "GAS_NOT_SHEET_LAYER") == 0,
+              "gas tile under a plain layer returns 1106");
+        check(gx_validate_kind((const uint8_t*)ok, strlen(ok), ge, ge_len, 1, err,
+                               sizeof err) == 1106,
+              "gas tile under an overlay layer returns 1106");
+        rc = gx_validate((const uint8_t*)"s-5-3-2-1-3", 11, g, g_len, err, sizeof err);
+        check(rc == 1096 && strcmp(gx_error_name(rc), "GAS_KEY_MISMATCH") == 0,
+              "gas tile under another key returns 1096");
+        check(gx_gas_ends(ge, ge_len) == 1, "gx_gas_ends on an ENDS tile is 1");
+        check(gx_gas_ends(g, g_len) == 0, "gx_gas_ends on a full tile is 0");
+        check(gx_sheet_ends(ge, ge_len) == 0, "gx_sheet_ends on a gas tile is 0");
+        check(gx_gas_ends(NULL, 3) == 0, "gx_gas_ends on NULL is 0");
+        free(g);
+        free(ge);
     }
 
     /* Section addresses, two cases from conformance/address/cases.json. */

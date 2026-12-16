@@ -6,8 +6,10 @@
 // back, source manifest validation, epoch index validation and the epoch
 // rule cases, frame record validation under `frame-` keys, overlay tile
 // validation and the layer-aware check (`validate_layer`), sheet tile
-// validation and the layer kinds (`validate_kind`), ENDS (`overlay_ends`,
-// `sheet_ends`), matter format version 3 validation
+// validation and the layer kinds (`validate_kind`), gas tile validation,
+// the layer kinds, and the density at the points of `gas/eval/density.json`
+// bit for bit (`gas_density_at`), ENDS (`overlay_ends`, `sheet_ends`,
+// `gas_ends`), matter format version 3 validation
 // (every valid and invalid matter vector, and the mass of the matter
 // container), registry format version 2 validation, the integrator's state bytes for the integrate vectors, and
 // the retarded state bytes for the light vectors.
@@ -249,6 +251,41 @@ for (const [file, c] of Object.entries(json("sheet/layer/index.json").cases)) {
 {
   const got = code(() => gx.validate_kind(shInvalid.key, bin("sheet/valid/empty.bin"), 3));
   check(got === 1078, `sheet layer kind 3: ${got}`);
+}
+
+const gasValid = json("gas/valid/index.json");
+for (const [file, want] of Object.entries(gasValid.tiles)) {
+  const b = bin(`gas/valid/${file}`);
+  check(code(() => gx.validate(want.key, b)) === 0, `gas ${file}`);
+  check(code(() => gx.validate_kind(want.key, b, 2)) === 0, `gas ${file} under a sheet layer`);
+  check(code(() => gx.validate_kind(want.key, b, 0)) === 1106, `gas ${file} under a plain layer`);
+  check(gx.gas_ends(b) === file.startsWith("ends"), `gas_ends ${file}`);
+  check(gx.sheet_ends(b) === false, `sheet_ends on gas ${file}`);
+}
+const gasInvalid = json("gas/invalid/index.json");
+for (const [file, want] of Object.entries(gasInvalid.vectors)) {
+  const b = bin(`gas/invalid/${file}`);
+  // A file without the 3GSG magic is a sheet tile to the dispatch by magic.
+  if (String.fromCharCode(...b.slice(0, 4)) !== "3GSG") continue;
+  const got = code(() => gx.validate_kind(gasInvalid.key, b, 2));
+  check(got === want, `gas ${file}: ${got}`);
+}
+for (let c = 1091; c <= 1105; c++) {
+  check(Object.values(gasInvalid.vectors).includes(c), `gas vector for code ${c}`);
+}
+for (const [file, c] of Object.entries(json("gas/layer/index.json").cases)) {
+  const got = code(() => gx.validate_kind(c.key, bin(`gas/layer/${file}`), c.kind));
+  check(got === c.code, `gas layer ${file}: ${got}, want ${c.code}`);
+}
+{
+  const ev = json("gas/eval/density.json");
+  const b = bin(`gas/${ev.tile}`);
+  for (const p of ev.points) {
+    const got = gx.gas_density_at(ev.key, b, p.i, p.j, p.height);
+    check(Object.is(got, p.density), `gas density at ${p.i} ${p.j} ${p.height}: ${got}, want ${p.density}`);
+  }
+  check(ev.points.length >= 100, "gas density points present");
+  check(gx.gas_density_at(ev.key, bin("gas/valid/empty.bin"), 1, 1, 0) === 0, "gas density of an empty tile");
 }
 
 check(gx.format_version() === 3, `format_version is ${gx.format_version()}`);

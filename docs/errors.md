@@ -21,6 +21,7 @@ The codes are defined in `crates/gx-core/src/error.rs` (module `codes`). This ta
 | 930 to 959 | Module request bytes, tile bytes, and the source id list (`client-compute.md` section 4) | in use |
 | 960 to 979 | Section addresses and span indices (`client-compute.md` sections 2.4 and 3) | in use |
 | 1000 to 1019 | Epoch indexes and the epoch rule (`client-compute.md` section 5.4) | in use |
+| 1091 to 1109 | Gas tiles and the layer kinds (`matter-format.md` section 14.7) | in use |
 
 ## Check order
 
@@ -404,6 +405,29 @@ Checked by `sheet` in this order, then by `validate::validate_for_kind`. Under a
 | 1078 | `gx_validate_kind` or `validate_kind` was given a layer kind other than 0 (plain), 1 (overlay), or 2 (sheet). |
 | 1079 | A sheet tile has ENDS without EMPTY, or ENDS in version 1 (checked after 1064). |
 
+## Gas tiles and the layer kinds (`matter-format.md` section 14.7, `client-compute.md` section 2.2)
+
+Checked by `gas` in this order, then by `validate::validate_for_kind`. Under a surface key, `gx_validate` checks bytes that begin with `3GSG` as a gas tile. Under a sheet layer a surface key takes a sheet tile or a gas tile; a surface or overlay tile there still fails with 1076.
+
+| Code | Rule |
+|---|---|
+| 1091 | Fewer than the 88 header bytes, or than the header and the `4 x height_count` bytes of heights (checked after 1102). |
+| 1092 | The magic is not `3GSG` (reached only through `gas::validate`: the dispatch by magic sends other bytes elsewhere). |
+| 1093 | `format_version` is not 1. |
+| 1094 | A reserved field (byte 19, bytes 28 to 31, bytes 72 to 87) or a flag bit other than EMPTY, ZSTD, and ENDS is set. |
+| 1095 | A gas tile has ENDS without EMPTY. |
+| 1096 | `frame_id`, `face`, `level`, `x`, or `y` differs from the key. |
+| 1097 | An EMPTY tile has the ZSTD flag, a field after `y` that is not 0 (height count, attenuation, albedo, forward, temperature, `block_len`), or bytes after the header. |
+| 1098 | The height count is not 2 to 32. |
+| 1099 | An attenuation is not finite and at least 0. |
+| 1100 | An albedo is not in 0 to 1 (NaN fails). |
+| 1101 | `forward` is not above -1 and below 1 (NaN fails). |
+| 1102 | The temperature is not finite and at least 0. |
+| 1103 | A height is not finite, or a height is not above the one before it. |
+| 1104 | `block_len` is not `4 x height_count x 65^2`, the bytes after the heights are not the block, or the zstd frame is malformed or does not hold exactly the block. |
+| 1105 | A density is not finite and at least 0. |
+| 1106 | Under a plain or an overlay layer: a gas tile under a surface key. |
+
 ## Short names
 
 Each code has a short name, the identifier of its constant in `error::codes`, such as `BAD_MAGIC` for 102. `error::code_name` returns it in Rust and `gx_error_name` through the C ABI.
@@ -426,8 +450,8 @@ Declared in `include/gx_core.h` (`matter-format.md` section 7, `client-compute.m
 - `int32_t gx_frames_slot_value(hashes, hashes_len, out32)`, `int32_t gx_inputs_sha256(inputs, inputs_len, out32)`, and `int32_t gx_input_span_index(reader_span_index, reader_span_seconds, input_span_seconds, out)` compute a frames slot value, `X-Inputs-Sha256` over input bytes, and the input span index (section 10.3).
 - `int32_t gx_input_list_validate(list, list_len, count_out_or_null, err_buf, err_cap)` validates an input list (1031 to 1036, 1039) and `int32_t gx_input_list_entry(list, list_len, index, slot_out, key_buf, key_cap, key_len_out)` reads one entry.
 - `int32_t gx_validate_layer(key, key_len, bytes, len, overlay, err_buf, err_cap)` validates as `gx_validate` does for a layer that is an overlay layer when `overlay` is non-zero (section 12.5): under an overlay layer a surface key takes only an overlay tile, a cell key only the empty matter section, `registry` only the empty registry, and a frame key only the empty frame record (1058 otherwise); under any other layer an overlay tile fails with 1059. Return value, `err_buf`, and null pointer rules (106, 206, 207) as `gx_validate`.
-- `int32_t gx_overlay_ends(bytes, len)` and `int32_t gx_sheet_ends(bytes, len)` return 1 when `bytes` are an overlay tile (or a sheet tile) carrying the ENDS flag (`matter-format.md` sections 12.4 and 13.5), and 0 otherwise, also for a null `bytes`. They read the header alone and are meant for bytes that have been validated. The WebAssembly binding exports them as `overlay_ends(bytes)` and `sheet_ends(bytes)`, returning a boolean.
-- `int32_t gx_validate_kind(key, key_len, bytes, len, kind, err_buf, err_cap)` validates for a layer of kind `kind`: 0 plain, 1 overlay, 2 sheet (sections 12.5 and 13.6). Kinds 0 and 1 check as `gx_validate_layer` does with `overlay` 0 and 1 and also refuse a sheet tile (1077). Under a sheet layer a surface key takes only a sheet tile, a cell key only the empty matter section, `registry` only the empty registry, and a frame key only the empty frame record (1076 otherwise). Any other kind returns 1078, checked after the null pointer and key rules. Return value, `err_buf`, and null pointer rules (106, 206, 207) as `gx_validate`. The WebAssembly binding exports the same check as `validate_kind(key, bytes, kind)`.
+- `int32_t gx_overlay_ends(bytes, len)`, `int32_t gx_sheet_ends(bytes, len)`, and `int32_t gx_gas_ends(bytes, len)` return 1 when `bytes` are an overlay tile (or a sheet tile, or a gas tile) carrying the ENDS flag (`matter-format.md` sections 12.4, 13.5, and 14.6), and 0 otherwise, also for a null `bytes`. They read the header alone and are meant for bytes that have been validated. The WebAssembly binding exports them as `overlay_ends(bytes)`, `sheet_ends(bytes)`, and `gas_ends(bytes)`, returning a boolean.
+- `int32_t gx_validate_kind(key, key_len, bytes, len, kind, err_buf, err_cap)` validates for a layer of kind `kind`: 0 plain, 1 overlay, 2 sheet (sections 12.5, 13.6, and 14.7). Kinds 0 and 1 check as `gx_validate_layer` does with `overlay` 0 and 1 and also refuse a sheet tile (1077) and a gas tile (1106). Under a sheet layer a surface key takes only a sheet tile or a gas tile, a cell key only the empty matter section, `registry` only the empty registry, and a frame key only the empty frame record (1076 otherwise). Any other kind returns 1078, checked after the null pointer and key rules. Return value, `err_buf`, and null pointer rules (106, 206, 207) as `gx_validate`. The WebAssembly binding exports the same check as `validate_kind(key, bytes, kind)`.
 - `const char* gx_error_name(int32_t code)` returns a static NUL-terminated short name, or the empty string for an unknown code (including 0). It never returns NULL and the string must not be freed.
 - Every function is stateless and thread safe.
 
@@ -448,6 +472,8 @@ Declared in `include/gx_core.h` (`matter-format.md` section 7, `client-compute.m
 `conformance/overlay/invalid/` holds at least one file for every code from 1051 to 1057 and from 1081 to 1083, named `CODE-RULE.bin`, checked under an overlay layer (under `gx_validate` the bad magic file is a surface tile and fails with 981); `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/overlay/valid/` holds overlay tiles (uncompressed, compressed, empty, one of the example overlay module, version 2 tiles with agitation, with agitation only, and without agitation, a version 3 tile, and the empty tile of version 3 flagged ENDS) with `index.json` giving each key. `conformance/overlay/layer/` holds layer-aware cases for `gx_validate_layer`, each with its key, whether the layer is an overlay layer, and its code (0, 1058, or 1059). `conformance/module-overlay/` holds the example overlay module's cases.
 
 `conformance/sheet/invalid/` holds at least one file for every code from 1061 to 1075 and for 1079, named `CODE-RULE.bin`, checked under a sheet layer; `index.json` gives the key (`s-7-2-3-5-6`) and maps each file name to its code. `conformance/sheet/valid/` holds sheet tiles with no rhythms, 2 rhythms, and 16 rhythms, each uncompressed and compressed, version 3 tiles (16 bit albedo values that are not multiples of 257) uncompressed and compressed, the empty tile, and the empty tiles flagged ENDS of versions 2 and 3, with `index.json` giving each key and rhythm count. `conformance/sheet/layer/` holds layer kind cases for `gx_validate_kind`, each with its key, its kind (0, 1, or 2), and its code (0, 1076, or 1077). `conformance/module-sheet/` and `conformance/module-sheet-solid/` hold the example sheet modules' cases, and `conformance/module-agitation/` the example agitation module's.
+
+`conformance/gas/invalid/` holds at least one file for every code from 1091 to 1105, named `CODE-RULE.bin`, checked with `gas::validate` and, when it begins with `3GSG`, under a sheet layer and with `gx_validate` (the bad magic file is a sheet tile to the dispatch by magic); `index.json` gives the key (`s-5-3-2-1-2`) and maps each file name to its code. `conformance/gas/valid/` holds gas tiles with 2 heights, 32 heights, and 6 heights with a density of 0 at two of them, each uncompressed and compressed, the empty tile, and the empty tile flagged ENDS, with `index.json` giving each key and height count. `conformance/gas/layer/` holds layer kind cases for `gx_validate_kind` (codes 0 and 1106). `conformance/gas/eval/density.json` names one valid tile and lists points `(i, j, height)` with the density `gas::density_at` gives there, checked bit for bit natively and under Node (`gas_density_at`).
 
 `conformance/input-list/invalid/` holds at least one file for every code from 1031 to 1036 with an `index.json`; `conformance/input-list/inputs.json` has cases for 1037 and 1038. `conformance/address-v2/cases.json` has a case for 1041 and an input span case for 1044.
 

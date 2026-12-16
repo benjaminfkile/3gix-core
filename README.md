@@ -14,8 +14,9 @@ The shared library of the 3GIX space runtime. It is the only place the renderer,
 - **Universe time.** Wall-clock milliseconds to seconds since the origin and back (`clock`), exact in the round trip within `2^51` ms of the origin. Every registry's epoch is 0, the origin.
 - **Hub container.** Decoding of the container the hub stores per chunk, with every table entry bounds checked. The hub's layer ids are read past and dropped.
 - **Overlay and sheet tiles.** `matter-format.md` sections 12 and 13: overlay tiles (`3GSO`, the material of part of a frame's surface; version 2 adds the AGITATION and AGITATION_ONLY flags and the agitation height, length, and direction channels, and a tile without agitation still encodes as version 1; version 3 adds the ENDS flag on an empty tile) and sheet tiles (`3GSH`, matter lying over a frame's base surface: a 48-byte header with the state, density, and refractive index, up to 16 strictly ascending rhythm rates, then the top with its border ring, presence, albedo and clarity in three bands, roughness, radiating temperature, and per rhythm the cosine and sine coefficients at every eighth vertex, with the parent's values for the morph; version 2 adds the ENDS flag on an empty tile and version 3 stores the albedo in 16 bits, `sheet::encode_v3`), on the keys and vertex grid of surface tiles; encoders, decoders, validators (codes 1051 to 1059, 1061 to 1079, and 1081 to 1083), ENDS (an empty tile's statement that every tile below it is empty too: `overlay::encode_empty_ends`, `sheet::encode_empty_ends`, `overlay::ends`, `sheet::ends`, and `SurfaceKey::is_below`), and the layer kinds plain, overlay, and sheet (`validate_for_kind`, `gx_validate_kind`, `validate_kind`).
+- **Gas tiles.** `matter-format.md` section 14 and the scattering line of 3.3: gas tiles (`3GSG`, gas lying over a frame's surface: an 88-byte header with the height count, attenuation and albedo in three bands, the forward number `g`, and the temperature, then 2 to 32 strictly ascending heights never compressed, then the density at every vertex at each height), on the keys and vertex grid of surface tiles and emitted by sheet layers; `gas::encode`, `decode`, `encode_empty`, `encode_empty_ends`, `is_gas`, `ends`, validation (codes 1091 to 1106; a sheet layer accepts sheet tiles and gas tiles under surface keys, plain and overlay layers refuse a gas tile with 1106), and the evaluation every renderer build shares, in `f64` with `detmath` only: `gas::density_at` (bilinear between vertices, exponential between heights, the straight line beside a density of 0), `extinction`, `scattering`, and the scattering law `phase`.
 - **Sheet and overlay evaluation.** Shared code every renderer build calls (`rendering.md` section 7 items 9 to 13), with no allocation per vertex: rhythms (`sheet::rhythm_phases`, `rhythm_grid`, `parent_rhythm_grid`, `rhythm_at`, `parent_rhythm_at`, section 13.4), the stack (`sheet::below`, `thickness`, `present`, section 13.1), clarity (`sheet::extinction`, `transmittance`, `hides`, `mirror_reflectance`), material and agitation compositing (`overlay::composite`, `composite_material`, `composite_agitation`), and the agitation codes and speed (`overlay::agitation_height`, `agitation_length`, `agitation_speed`).
-- **C ABI.** `gx_format_version`, `gx_validate`, `gx_validate_layer`, `gx_validate_kind`, `gx_error_name`, `gx_section_address`, `gx_manifest_validate`, `gx_epochs_validate`, `gx_epochs_manifest`, `gx_frame_record_agrees`, `gx_overlay_ends`, and `gx_sheet_ends`, exported from a native shared library so a .NET hub or a compiler in any language can call the validator and compute addresses.
+- **C ABI.** `gx_format_version`, `gx_validate`, `gx_validate_layer`, `gx_validate_kind`, `gx_error_name`, `gx_section_address`, `gx_manifest_validate`, `gx_epochs_validate`, `gx_epochs_manifest`, `gx_frame_record_agrees`, `gx_overlay_ends`, `gx_sheet_ends`, and `gx_gas_ends`, exported from a native shared library so a .NET hub or a compiler in any language can call the validator and compute addresses.
 - **WebAssembly build.** The same crate for the browser renderer and sandboxed compilers.
 - **Conformance vectors.** Golden sections, registries, integrator states, and light-time solutions any second implementation must pass.
 - **Vocabulary lint.** A CI script consumers run that fails on domain words in source.
@@ -76,7 +77,7 @@ crates/gx-core/      the core library: rlib, C ABI cdylib, and WebAssembly expor
   src/emission.rs    the light escaping a section, summarized as one emitter
   src/extinction.rs  extinction coefficient, transmittance, optical depth
   src/lod.rs         octree cell selection for a camera
-  src/detmath.rs     deterministic exp, expm1, sin, cos, and tan, public for
+  src/detmath.rs     deterministic exp, expm1, ln, sin, cos, and tan, public for
                      modules too
   src/sha256.rs      SHA-256 and lowercase hex
   src/address.rs     section addresses and span indices
@@ -93,8 +94,11 @@ crates/gx-core/      the core library: rlib, C ABI cdylib, and WebAssembly expor
   src/overlay.rs     overlay tiles (matter-format.md section 12)
   src/sheet.rs       sheet tiles (matter-format.md section 13): encode,
                      decode, validate
+  src/gas.rs         gas tiles (matter-format.md section 14): encode,
+                     decode, validate, density at a point, extinction,
+                     scattering, the scattering law
   src/validate.rs    top-level validator: matter, registry, surface, overlay,
-                     or sheet tile, or frame record chosen by key and magic,
+                     sheet, or gas tile, or frame record chosen by key and magic,
                      and the layer kinds (plain, overlay, sheet)
   src/error.rs       ValidationError, the stable numeric error codes, and
                      their short names
@@ -177,6 +181,10 @@ conformance/         conformance vectors any implementation must pass
                      one invalid file per code 1061 to 1075 and 1079, and
                      layer kind
                      cases (1076, 1077)
+  gas/               gas tiles: 2, 6 (a density of 0 at two heights), and
+                     32 heights, raw and zstd, empty, empty with ENDS, one
+                     invalid file per code 1091 to 1105, layer kind cases
+                     (1106), and density evaluation points
   module-overlay/    example overlay module cases: empty answers, overlay
                      tiles of frame 7, and another frame's empty tile
   module-sheet/      example fluid sheet module cases: empty answers, a
@@ -207,11 +215,11 @@ docs/                toolchain record, error codes (errors.md), determinism
 
 ## Using from C, .NET, or WebAssembly
 
-The native build (`cargo build -p gx-core --release`) produces `target/release/libgx_core.so`. Its C ABI is declared in `include/gx_core.h`: `gx_format_version`, `gx_validate` (one section under one chunk key, matter, registry, surface tile, or frame record chosen by the key), `gx_error_name`, `gx_section_address` (the 32-byte section address of `client-compute.md` section 3), `gx_manifest_validate` (a source manifest), `gx_epochs_validate` (an epoch index), and `gx_epochs_manifest` (the epoch rule of `client-compute.md` section 5.4: 0 with the manifest hash written, 1 when the epoch is not listed, a negative code otherwise), and `gx_frame_record_agrees` (`matter-format.md` section 11.4: 0 when a frame record agrees with the registry, -1 when the registry does not declare the frame, -2 to -8 naming the first differing field, a negated error code for invalid input), and `gx_overlay_ends` and `gx_sheet_ends` (1 for an overlay or sheet tile flagged ENDS, 0 otherwise). The buffer and return code contract is in `docs/errors.md`.
+The native build (`cargo build -p gx-core --release`) produces `target/release/libgx_core.so`. Its C ABI is declared in `include/gx_core.h`: `gx_format_version`, `gx_validate` (one section under one chunk key, matter, registry, surface tile, or frame record chosen by the key), `gx_error_name`, `gx_section_address` (the 32-byte section address of `client-compute.md` section 3), `gx_manifest_validate` (a source manifest), `gx_epochs_validate` (an epoch index), and `gx_epochs_manifest` (the epoch rule of `client-compute.md` section 5.4: 0 with the manifest hash written, 1 when the epoch is not listed, a negative code otherwise), and `gx_frame_record_agrees` (`matter-format.md` section 11.4: 0 when a frame record agrees with the registry, -1 when the registry does not declare the frame, -2 to -8 naming the first differing field, a negated error code for invalid input), and `gx_overlay_ends`, `gx_sheet_ends`, and `gx_gas_ends` (1 for an overlay, sheet, or gas tile flagged ENDS, 0 otherwise). The buffer and return code contract is in `docs/errors.md`.
 
 - **C and C++.** Include `gx_core.h` and link `-lgx_core`. `tools/abi-check/abi_check.c` is a complete caller; `scripts/ci.sh` builds it with the system `cc` and runs it against the conformance vectors.
 - **.NET.** P/Invoke the same symbols from `libgx_core`: `size_t` maps to `nuint`, `uint8_t*` and `char*` to `byte*` or `byte[]`, and the return value to `int`.
-- **WebAssembly.** `wasm-pack build crates/gx-core --target web` produces a package with these exports: `format_version()`, `validate(key, bytes)`, which throws an `Error` with message `CODE: REASON`, `decode_chunk_mass(key, bytes)`, the total mass in kilograms of every section in a hub container, `section_address(module, manifest, origin_utc_ms, span_seconds, span_index, key)`, the address as lowercase hex (the integers are `BigInt`, `manifest` may be `undefined`), `manifest_validate(bytes)`, `epochs_validate(bytes)`, `epochs_manifest(bytes, span_seconds, span_index)`, the manifest hash as lowercase hex or `undefined` when the epoch is not listed, `universe_seconds(wall_ms, origin_ms)`, seconds since the origin (the integers are `BigInt`), `wall_ms(t, origin_ms)`, the wall-clock milliseconds as a `BigInt`, and `overlay_ends(bytes)` and `sheet_ends(bytes)`, true for an overlay or sheet tile flagged ENDS. The C ABI symbols are exported from the WebAssembly module too.
+- **WebAssembly.** `wasm-pack build crates/gx-core --target web` produces a package with these exports: `format_version()`, `validate(key, bytes)`, which throws an `Error` with message `CODE: REASON`, `decode_chunk_mass(key, bytes)`, the total mass in kilograms of every section in a hub container, `section_address(module, manifest, origin_utc_ms, span_seconds, span_index, key)`, the address as lowercase hex (the integers are `BigInt`, `manifest` may be `undefined`), `manifest_validate(bytes)`, `epochs_validate(bytes)`, `epochs_manifest(bytes, span_seconds, span_index)`, the manifest hash as lowercase hex or `undefined` when the epoch is not listed, `universe_seconds(wall_ms, origin_ms)`, seconds since the origin (the integers are `BigInt`), `wall_ms(t, origin_ms)`, the wall-clock milliseconds as a `BigInt`, `overlay_ends(bytes)`, `sheet_ends(bytes)`, and `gas_ends(bytes)`, true for an overlay, sheet, or gas tile flagged ENDS, and `gas_density_at(key, bytes, i, j, height)`, the density of a gas tile at a point (`gas::density_at`). The C ABI symbols are exported from the WebAssembly module too.
 
 ### The module host's C ABI
 

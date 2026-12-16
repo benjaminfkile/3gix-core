@@ -3,23 +3,24 @@
 //! Implements `matter-format.md` section 4 as the hub runs it on a
 //! submission, including step 3, the dispatch by key between a matter
 //! section, a frame registry, a surface tile (section 10), an overlay tile
-//! (section 12), or a sheet tile (section 13) chosen by magic, and a frame
-//! record (section 11). The C ABI's
+//! (section 12), a sheet tile (section 13), or a gas tile (section 14)
+//! chosen by magic, and a frame record (section 11). The C ABI's
 //! `gx_validate` and the WebAssembly `validate` export are thin wrappers over
 //! [`validate`].
 //!
-//! [`validate_for_kind`] adds the rules of `matter-format.md` sections 12.5
-//! and 13.6 and `client-compute.md` section 2.2 that depend on the layer's
-//! [`LayerKind`]: an overlay layer answers surface keys with overlay tiles
-//! and a sheet layer with sheet tiles, both answer every other key with
-//! nothing, and no other layer emits overlay or sheet tiles. The C ABI's
+//! [`validate_for_kind`] adds the rules of `matter-format.md` sections 12.5,
+//! 13.6, and 14.7 and `client-compute.md` section 2.2 that depend on the
+//! layer's [`LayerKind`]: an overlay layer answers surface keys with overlay
+//! tiles and a sheet layer with sheet tiles or gas tiles, both answer every
+//! other key with nothing, and no other layer emits overlay, sheet, or gas
+//! tiles. The C ABI's
 //! `gx_validate_kind` and the WebAssembly `validate_kind` export wrap it;
 //! [`validate_for_layer`], wrapped by `gx_validate_layer` and
 //! `validate_layer`, is the same check for the plain and overlay kinds.
 
 use crate::error::{codes, ValidationError};
 use crate::key::ChunkKey;
-use crate::{frame_record, matter, overlay, registry, sheet, surface};
+use crate::{frame_record, gas, matter, overlay, registry, sheet, surface};
 
 /// Validates `bytes` submitted under the chunk key string `key`.
 ///
@@ -29,7 +30,8 @@ use crate::{frame_record, matter, overlay, registry, sheet, surface};
 /// [`matter::validate`] against the cell key (codes 101 to 526). A surface
 /// tile key checks bytes that start with `3GSO` with [`overlay::validate`]
 /// (1051 to 1057), bytes that start with `3GSH` with [`sheet::validate`]
-/// (1061 to 1075), and any other bytes with [`surface::validate`] (980 to
+/// (1061 to 1075), bytes that start with `3GSG` with [`gas::validate`]
+/// (1091 to 1105), and any other bytes with [`surface::validate`] (980 to
 /// 990), and a `frame-` key checks them with [`frame_record::validate`]
 /// (1021 to 1029, `matter-format.md` section 11.3). Reports the first
 /// failing rule.
@@ -39,6 +41,7 @@ pub fn validate(key: &str, bytes: &[u8]) -> Result<(), ValidationError> {
         ChunkKey::Cell(cell) => matter::validate(&cell, bytes),
         ChunkKey::Surface(tile) if overlay::is_overlay(bytes) => overlay::validate(&tile, bytes),
         ChunkKey::Surface(tile) if sheet::is_sheet(bytes) => sheet::validate(&tile, bytes),
+        ChunkKey::Surface(tile) if gas::is_gas(bytes) => gas::validate(&tile, bytes),
         ChunkKey::Surface(tile) => surface::validate(&tile, bytes),
         ChunkKey::Frame(id) => frame_record::validate(id, bytes),
     }
@@ -59,8 +62,8 @@ pub enum LayerKind {
     /// An overlay layer (`matter-format.md` section 12): overlay tiles under
     /// surface keys and nothing else.
     Overlay,
-    /// A sheet layer (`matter-format.md` section 13): sheet tiles under
-    /// surface keys and nothing else.
+    /// A sheet layer (`matter-format.md` sections 13 and 14): sheet tiles
+    /// or gas tiles under surface keys and nothing else.
     Sheet,
 }
 
@@ -95,22 +98,23 @@ pub fn validate_for_layer(key: &str, bytes: &[u8], overlay: bool) -> Result<(), 
 }
 
 /// Validates `bytes` submitted under the chunk key string `key` by a layer
-/// of `kind` (`matter-format.md` sections 12.5 and 13.6,
+/// of `kind` (`matter-format.md` sections 12.5, 13.6, and 14.7,
 /// `client-compute.md` section 2.2).
 ///
 /// - [`LayerKind::Plain`]: an overlay tile under a surface key fails with
 ///   1059 (`OVERLAY_NOT_OVERLAY_LAYER`), a sheet tile with 1077
-///   (`SHEET_NOT_SHEET_LAYER`), and every other submission is checked as
+///   (`SHEET_NOT_SHEET_LAYER`), a gas tile with 1106
+///   (`GAS_NOT_SHEET_LAYER`), and every other submission is checked as
 ///   [`validate`] does.
 /// - [`LayerKind::Overlay`]: a surface key takes only an overlay tile, empty
 ///   or not ([`overlay::validate`]; a `3GSF` surface tile fails with 1058,
-///   a sheet tile with 1077), a cell key only the empty matter section,
+///   a sheet tile with 1077, a gas tile with 1106), a cell key only the empty matter section,
 ///   `registry` only the empty registry, and a `frame-` key only the empty
 ///   frame record: bytes that fail their format report its code, and valid
 ///   bytes that are not empty fail with 1058 (`OVERLAY_LAYER_REFUSED`).
-/// - [`LayerKind::Sheet`]: a surface key takes only a sheet tile, empty or
-///   not ([`sheet::validate`]; a surface or overlay tile fails with 1076,
-///   `SHEET_LAYER_REFUSED`), and every other key only its empty answer, as
+/// - [`LayerKind::Sheet`]: a surface key takes only a sheet tile or a gas
+///   tile, empty or not ([`sheet::validate`], [`gas::validate`]; a surface
+///   or overlay tile fails with 1076, `SHEET_LAYER_REFUSED`), and every other key only its empty answer, as
 ///   for an overlay layer but failing with 1076.
 pub fn validate_for_kind(key: &str, bytes: &[u8], kind: LayerKind) -> Result<(), ValidationError> {
     let key = parse(key)?;
@@ -118,6 +122,12 @@ pub fn validate_for_kind(key: &str, bytes: &[u8], kind: LayerKind) -> Result<(),
         Err(ValidationError::new(
             codes::SHEET_NOT_SHEET_LAYER,
             "a sheet tile from a layer that is not a sheet layer",
+        ))
+    };
+    let gas_not_sheet_layer = || {
+        Err(ValidationError::new(
+            codes::GAS_NOT_SHEET_LAYER,
+            "a gas tile from a layer that is not a sheet layer",
         ))
     };
     let (refused_code, layer) = match kind {
@@ -128,6 +138,7 @@ pub fn validate_for_kind(key: &str, bytes: &[u8], kind: LayerKind) -> Result<(),
                     "an overlay tile from a layer that is not an overlay layer",
                 )),
                 ChunkKey::Surface(_) if sheet::is_sheet(bytes) => not_sheet_layer(),
+                ChunkKey::Surface(_) if gas::is_gas(bytes) => gas_not_sheet_layer(),
                 ChunkKey::Surface(tile) => surface::validate(&tile, bytes),
                 ChunkKey::Registry => registry::validate(bytes),
                 ChunkKey::Cell(cell) => matter::validate(&cell, bytes),
@@ -150,13 +161,17 @@ pub fn validate_for_kind(key: &str, bytes: &[u8], kind: LayerKind) -> Result<(),
                 refused("only overlay tiles under surface keys, not surface tiles")
             } else if sheet::is_sheet(bytes) {
                 not_sheet_layer()
+            } else if gas::is_gas(bytes) {
+                gas_not_sheet_layer()
             } else {
                 overlay::validate(&tile, bytes)
             }
         }
         ChunkKey::Surface(tile) => {
             if magic(surface::MAGIC) || overlay::is_overlay(bytes) {
-                refused("only sheet tiles under surface keys")
+                refused("only sheet tiles and gas tiles under surface keys")
+            } else if gas::is_gas(bytes) {
+                gas::validate(&tile, bytes)
             } else {
                 sheet::validate(&tile, bytes)
             }
@@ -312,6 +327,19 @@ mod tests {
         assert_eq!(kind(&o, Overlay), Ok(()));
         assert_eq!(kind(&o, Plain), Err(codes::OVERLAY_NOT_OVERLAY_LAYER));
         assert_eq!(kind(&s, Overlay), Err(codes::OVERLAY_LAYER_REFUSED));
+        for g in [gas::encode_empty(&k), gas::encode_empty_ends(&k)] {
+            assert_eq!(validate(key, &g), Ok(()));
+            assert_eq!(kind(&g, Sheet), Ok(()));
+            assert_eq!(kind(&g, Plain), Err(codes::GAS_NOT_SHEET_LAYER));
+            assert_eq!(kind(&g, Overlay), Err(codes::GAS_NOT_SHEET_LAYER));
+        }
+        let mut bad = gas::encode_empty(&k);
+        bad[4] = 2;
+        assert_eq!(kind(&bad, Sheet), Err(codes::GAS_BAD_VERSION));
+        assert_eq!(
+            validate(key, &bad).unwrap_err().code,
+            codes::GAS_BAD_VERSION
+        );
         let empty = matter_bytes();
         assert_eq!(validate_for_kind("7-3-1-2-5", &empty, Sheet), Ok(()));
         assert_eq!(
