@@ -13,8 +13,9 @@
 //! `OUT_DIR/sheet/` ([`sheet`]), `OUT_DIR/gas/` ([`gas`]),
 //! `OUT_DIR/module-io/` ([`module_io`]), `OUT_DIR/module/` ([`module`]),
 //! `OUT_DIR/module-v2/` and `OUT_DIR/module-frame/` ([`module_v2`]),
-//! `OUT_DIR/module-sheet/`, `OUT_DIR/module-sheet-solid/`, and
-//! `OUT_DIR/module-agitation/` ([`module_sheet`]),
+//! `OUT_DIR/module-sheet/`, `OUT_DIR/module-sheet-solid/`,
+//! `OUT_DIR/module-agitation/`, `OUT_DIR/module-gas/`, and
+//! `OUT_DIR/module-gas-uneven/` ([`module_sheet`]),
 //! `OUT_DIR/integrate/` ([`integrate`]), and
 //! `OUT_DIR/light/` ([`light`]), the files
 //! checked in under the same names in

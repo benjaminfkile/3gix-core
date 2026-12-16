@@ -189,6 +189,8 @@ dependencies = [
  "gx-core",
  "gx-module-agitation",
  "gx-module-frame",
+ "gx-module-gas",
+ "gx-module-gas-uneven",
  "gx-module-guest",
  "gx-module-overlay",
  "gx-module-reader",
@@ -650,6 +652,22 @@ dependencies = [
 
 [[package]]
 name = "gx-module-frame"
+version = "0.1.0"
+dependencies = [
+ "gx-core",
+ "gx-module-guest",
+]
+
+[[package]]
+name = "gx-module-gas"
+version = "0.1.0"
+dependencies = [
+ "gx-core",
+ "gx-module-guest",
+]
+
+[[package]]
+name = "gx-module-gas-uneven"
 version = "0.1.0"
 dependencies = [
  "gx-core",
