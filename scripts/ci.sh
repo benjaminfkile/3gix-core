@@ -5,8 +5,8 @@
 # probe, vocabulary lint (banned words and banned numbers) and its own test,
 # native shared library builds (the core library and the module host), the C ABI check program, and the module determinism
 # harness: the example modules (version 1, the frame module, the overlay
-# module, version 2, the fluid and solid sheet modules, and the agitation
-# module)
+# module, version 2, the fluid and solid sheet modules, the agitation
+# module, and the even and uneven gas modules)
 # built for wasm32 and run natively through gx-module-host and under Node.
 set -eu
 
@@ -57,6 +57,8 @@ diff -r target/conformance-check/gas conformance/gas
 diff -r target/conformance-check/module-sheet conformance/module-sheet
 diff -r target/conformance-check/module-sheet-solid conformance/module-sheet-solid
 diff -r target/conformance-check/module-agitation conformance/module-agitation
+diff -r target/conformance-check/module-gas conformance/module-gas
+diff -r target/conformance-check/module-gas-uneven conformance/module-gas-uneven
 
 step "5. cargo build wasm32"
 cargo build -p gx-core --release --target wasm32-unknown-unknown
@@ -129,6 +131,7 @@ LD_LIBRARY_PATH=target/release target/abi-check/abi_check \
 step "12. example modules for wasm32"
 cargo build -p gx-module-test -p gx-module-frame -p gx-module-reader -p gx-module-overlay \
     -p gx-module-sheet -p gx-module-sheet-solid -p gx-module-agitation \
+    -p gx-module-gas -p gx-module-gas-uneven \
     --release --target wasm32-unknown-unknown
 module=target/wasm32-unknown-unknown/release/gx_module_test.wasm
 ls -l "$module" target/wasm32-unknown-unknown/release/gx_module_frame.wasm \
@@ -136,12 +139,16 @@ ls -l "$module" target/wasm32-unknown-unknown/release/gx_module_frame.wasm \
     target/wasm32-unknown-unknown/release/gx_module_overlay.wasm \
     target/wasm32-unknown-unknown/release/gx_module_sheet.wasm \
     target/wasm32-unknown-unknown/release/gx_module_sheet_solid.wasm \
-    target/wasm32-unknown-unknown/release/gx_module_agitation.wasm
+    target/wasm32-unknown-unknown/release/gx_module_agitation.wasm \
+    target/wasm32-unknown-unknown/release/gx_module_gas.wasm \
+    target/wasm32-unknown-unknown/release/gx_module_gas_uneven.wasm
 sha256sum target/wasm32-unknown-unknown/release/gx_module_reader.wasm \
     target/wasm32-unknown-unknown/release/gx_module_overlay.wasm \
     target/wasm32-unknown-unknown/release/gx_module_sheet.wasm \
     target/wasm32-unknown-unknown/release/gx_module_sheet_solid.wasm \
-    target/wasm32-unknown-unknown/release/gx_module_agitation.wasm
+    target/wasm32-unknown-unknown/release/gx_module_agitation.wasm \
+    target/wasm32-unknown-unknown/release/gx_module_gas.wasm \
+    target/wasm32-unknown-unknown/release/gx_module_gas_uneven.wasm
 
 step "13. module determinism harness, native and Node"
 sh scripts/module-determinism.sh "$module" conformance/module
@@ -157,6 +164,10 @@ sh scripts/module-determinism.sh target/wasm32-unknown-unknown/release/gx_module
     conformance/module-sheet-solid
 sh scripts/module-determinism.sh target/wasm32-unknown-unknown/release/gx_module_agitation.wasm \
     conformance/module-agitation
+sh scripts/module-determinism.sh target/wasm32-unknown-unknown/release/gx_module_gas.wasm \
+    conformance/module-gas
+sh scripts/module-determinism.sh target/wasm32-unknown-unknown/release/gx_module_gas_uneven.wasm \
+    conformance/module-gas-uneven
 
 step "13b. the harness fails on a wrong expected hash"
 rm -rf target/module-vectors-broken

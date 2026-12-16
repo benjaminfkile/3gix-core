@@ -137,6 +137,13 @@ crates/gx-module-sheet-solid/ a tiny version 1 example module for a sheet
 crates/gx-module-agitation/ a tiny version 1 example module for an overlay
                      layer: agitation only (overlay version 2) in a band
                      about the xy plane, over every frame
+crates/gx-module-gas/ a tiny version 1 example module for a sheet layer:
+                     one gas, the same over the whole frame, in level 0
+                     gas tiles, ENDS on every deeper key, over every frame
+crates/gx-module-gas-uneven/ a tiny version 1 example module for a sheet
+                     layer: a gas denser toward the +x axis with an edge,
+                     in gas tiles down to level 2, ENDS where it ends and
+                     deeper than level 2, over every frame
 crates/gx-module-reader/ a tiny version 2 example module reading a frame
                      record and gx-module-test's layer
 conformance/         conformance vectors any implementation must pass
@@ -196,6 +203,13 @@ conformance/         conformance vectors any implementation must pass
   module-agitation/  example agitation module cases: empty answers, a
                      level-0 tile, a deep tile, a tile across the band's
                      edge, an empty tile, and another frame's tile
+  module-gas/        example gas module cases: empty answers, level-0
+                     tiles, keys below level 0 with ENDS, and another
+                     frame's tile
+  module-gas-uneven/ example uneven gas module cases: empty answers, full
+                     tiles and tiles across the gas's edge at levels 0 and
+                     2, empty tiles flagged ENDS at levels 0, 2, and 3,
+                     and another frame's tile
 include/gx_core.h    hand-written C header for the C ABI
 include/gx_module_host.h  hand-written C header for the module host's C ABI
 tools/abi-check/     C program that links the shared library through the header
