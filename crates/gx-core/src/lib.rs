@@ -72,15 +72,20 @@
 //!   section 12, `rendering.md` section 7 item 6).
 //! - [`sheet`]: sheet tiles, encode, decode, and validate
 //!   (`matter-format.md` section 13).
+//! - [`gas`]: gas tiles, encode, decode, validate, and the evaluation every
+//!   renderer build shares: the density at a point, extinction,
+//!   scattering, and the scattering law (`matter-format.md` sections 3.3
+//!   and 14).
 //! - [`clock`]: universe time, seconds since the origin, from and to the
 //!   hub's wall-clock milliseconds (`space-model.md` section 7 item 5).
 //! - The C ABI (`matter-format.md` sections 7 and 11.4, `client-compute.md`
-//!   sections 3, 5.1, and 5.4, `matter-format.md` sections 12.5 and 13.6):
+//!   sections 3, 5.1, and 5.4, `matter-format.md` sections 12.5, 13.6, and 14.6):
 //!   [`gx_format_version`], [`gx_validate`], [`gx_validate_layer`],
 //!   [`gx_validate_kind`],
 //!   [`gx_error_name`], [`gx_section_address`], [`gx_manifest_validate`],
 //!   [`gx_epochs_validate`], [`gx_epochs_manifest`],
 //!   [`gx_frame_record_agrees`], [`gx_overlay_ends`], [`gx_sheet_ends`],
+//!   [`gx_gas_ends`],
 //!   and the layer input functions of
 //!   `client-compute.md` sections 3, 4.1, 10.3, 10.4, and 10.5:
 //!   [`gx_layer_identity`], [`gx_section_address_v2`],
@@ -89,6 +94,7 @@
 //!   `include/gx_core.h`.
 //! - WebAssembly exports, on `wasm32` only: `format_version`, `validate`,
 //!   `validate_layer`, `validate_kind`, `overlay_ends`, `sheet_ends`,
+//!   `gas_ends`, `gas_density_at`,
 //!   `decode_chunk_mass`, `section_address`, `manifest_validate`,
 //!   `epochs_validate`, `epochs_manifest`,
 //!   `layer_identity`, `section_address_v2`, `frames_slot_value`,
@@ -96,7 +102,7 @@
 //!   `universe_seconds`, `wall_ms`,
 //!   `integrate_registry`, and `light_retarded_state`, built with
 //!   `wasm-bindgen`.
-//! - [`detmath`]: deterministic `exp`, `expm1`, `sin`, `cos`, and `tan`,
+//! - [`detmath`]: deterministic `exp`, `expm1`, `ln`, `sin`, `cos`, and `tan`,
 //!   public so compiler modules compute bitwise identical values on every
 //!   platform (`space-model.md` section 1 rule 7).
 //!
@@ -117,6 +123,7 @@ pub mod error;
 pub mod extinction;
 pub mod frame_record;
 pub mod frames;
+pub mod gas;
 pub mod gravity;
 pub mod history;
 pub mod integrate;
@@ -280,8 +287,8 @@ pub unsafe extern "C" fn gx_validate_layer(
 }
 
 /// Validates one submitted section under its key for a layer of kind
-/// `kind`: 0 plain, 1 overlay, 2 sheet (`matter-format.md` sections 12.5 and
-/// 13.6, `client-compute.md` section 2.2), as [`validate::validate_for_kind`]
+/// `kind`: 0 plain, 1 overlay, 2 sheet (`matter-format.md` sections 12.5,
+/// 13.6, and 14.7, `client-compute.md` section 2.2), as [`validate::validate_for_kind`]
 /// does.
 ///
 /// Returns 0 on success or the error code on failure, and writes the reason
@@ -655,6 +662,22 @@ pub unsafe extern "C" fn gx_sheet_ends(bytes: *const u8, bytes_len: usize) -> i3
     // length.
     let bytes = unsafe { slice(bytes, bytes_len) };
     i32::from(bytes.is_some_and(sheet::ends))
+}
+
+/// Returns 1 when `bytes` are a gas tile carrying the ENDS flag
+/// (`matter-format.md` section 14.6), as [`gas::ends`], and 0 otherwise,
+/// also for a null `bytes`. Reads the header alone: meant for bytes that
+/// have been validated.
+///
+/// # Safety
+///
+/// `bytes` must be null or valid for `bytes_len` bytes.
+#[cfg_attr(feature = "exports", no_mangle)]
+pub unsafe extern "C" fn gx_gas_ends(bytes: *const u8, bytes_len: usize) -> i32 {
+    // SAFETY: the caller guarantees a non-null `bytes` is valid for its
+    // length.
+    let bytes = unsafe { slice(bytes, bytes_len) };
+    i32::from(bytes.is_some_and(gas::ends))
 }
 
 /// Returns the short name of an error code, such as `BAD_MAGIC` for 102, as
@@ -1101,7 +1124,7 @@ mod wasm {
 
     /// Validates one submitted section under a chunk key for a layer of
     /// kind `kind`: 0 plain, 1 overlay, 2 sheet (`matter-format.md`
-    /// sections 12.5 and 13.6). Throws an `Error` with message
+    /// sections 12.5, 13.6, and 14.7). Throws an `Error` with message
     /// `CODE: REASON` on failure, 1078 for any other kind.
     #[wasm_bindgen]
     pub fn validate_kind(key: &str, bytes: &[u8], kind: u32) -> Result<(), JsError> {
@@ -1124,6 +1147,43 @@ mod wasm {
     #[wasm_bindgen]
     pub fn sheet_ends(bytes: &[u8]) -> bool {
         crate::sheet::ends(bytes)
+    }
+
+    /// True when `bytes` are a gas tile carrying the ENDS flag
+    /// (`matter-format.md` section 14.6). Reads the header alone: meant for
+    /// bytes that have been validated.
+    #[wasm_bindgen]
+    pub fn gas_ends(bytes: &[u8]) -> bool {
+        crate::gas::ends(bytes)
+    }
+
+    /// The density, kg/m^3, of the gas tile `bytes` under the surface key
+    /// `key` at the place `(i, j)` (0 to 64) and `height` meters
+    /// (`matter-format.md` section 14.3), as `gas::density_at`; 0 for an
+    /// empty tile. Throws an `Error` with message `CODE: REASON` for a key
+    /// that is not a surface key (206) or bytes that are not a valid gas
+    /// tile.
+    #[wasm_bindgen]
+    pub fn gas_density_at(
+        key: &str,
+        bytes: &[u8],
+        i: f64,
+        j: f64,
+        height: f64,
+    ) -> Result<f64, JsError> {
+        let key = match key.parse::<crate::key::ChunkKey>() {
+            Ok(crate::key::ChunkKey::Surface(k)) => k,
+            _ => {
+                return Err(js(ValidationError::new(
+                    crate::error::codes::KEY_MALFORMED,
+                    format!("key: {key:?} is not a surface key"),
+                )))
+            }
+        };
+        match crate::gas::decode(&key, bytes).map_err(js)? {
+            crate::gas::Gas::Empty { .. } => Ok(0.0),
+            crate::gas::Gas::Tile(t) => Ok(crate::gas::density_at(&t, i, j, height)),
+        }
     }
 
     /// The section address (`client-compute.md` section 3) as lowercase

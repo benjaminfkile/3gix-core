@@ -66,11 +66,11 @@ int32_t gx_validate_layer(const uint8_t* key, size_t key_len,
 
 /*
  * Validates one submitted section under its chunk key for a layer of kind
- * `kind`: 0 plain, 1 overlay, 2 sheet (matter-format.md sections 12.5 and
- * 13.6, client-compute.md section 2.2). Kinds 0 and 1 check as
+ * `kind`: 0 plain, 1 overlay, 2 sheet (matter-format.md sections 12.5,
+ * 13.6, and 14.7, client-compute.md section 2.2). Kinds 0 and 1 check as
  * gx_validate_layer does with `overlay` 0 and 1, and also refuse a sheet tile
- * with 1077. Under a sheet layer a surface key takes only a sheet tile (empty
- * or not), a cell key only the empty matter section, `registry` only the
+ * with 1077 and a gas tile with 1106. Under a sheet layer a surface key
+ * takes only a sheet tile or a gas tile (empty or not), a cell key only the empty matter section, `registry` only the
  * empty registry, and a frame key only the empty frame record; anything else
  * valid fails with 1076. Any other `kind` returns 1078. Return value,
  * `err_buf`, and NULL pointer rules as gx_validate.
@@ -177,14 +177,16 @@ int32_t gx_frame_record_agrees(const uint8_t* registry, size_t registry_len,
                                const uint8_t* record, size_t record_len);
 
 /*
- * ENDS (matter-format.md sections 12.4 and 13.5): returns 1 when `bytes` are
- * an overlay tile (gx_overlay_ends) or a sheet tile (gx_sheet_ends) carrying
+ * ENDS (matter-format.md sections 12.4, 13.5, and 14.6): returns 1 when
+ * `bytes` are an overlay tile (gx_overlay_ends), a sheet tile
+ * (gx_sheet_ends), or a gas tile (gx_gas_ends) carrying
  * the ENDS flag, the layer's statement that every tile below it is empty
  * too, and 0 otherwise, also for NULL `bytes`. Reads the header alone: meant
  * for bytes that have been validated.
  */
 int32_t gx_overlay_ends(const uint8_t* bytes, size_t bytes_len);
 int32_t gx_sheet_ends(const uint8_t* bytes, size_t bytes_len);
+int32_t gx_gas_ends(const uint8_t* bytes, size_t bytes_len);
 
 /*
  * Layer inputs (client-compute.md sections 3, 4.1, 10.3, 10.4, 10.5).

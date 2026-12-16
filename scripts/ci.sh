@@ -53,6 +53,7 @@ diff -r target/conformance-check/module-frame conformance/module-frame
 diff -r target/conformance-check/overlay conformance/overlay
 diff -r target/conformance-check/module-overlay conformance/module-overlay
 diff -r target/conformance-check/sheet conformance/sheet
+diff -r target/conformance-check/gas conformance/gas
 diff -r target/conformance-check/module-sheet conformance/module-sheet
 diff -r target/conformance-check/module-sheet-solid conformance/module-sheet-solid
 diff -r target/conformance-check/module-agitation conformance/module-agitation
@@ -66,7 +67,7 @@ wasm-pack build crates/gx-core --release --target web --out-dir ../../target/was
 step "6b. wasm exports in the generated TypeScript declarations"
 for f in format_version validate validate_layer validate_kind decode_chunk_mass section_address manifest_validate \
     epochs_validate epochs_manifest \
-    overlay_ends sheet_ends \
+    overlay_ends sheet_ends gas_ends gas_density_at \
     layer_identity section_address_v2 frames_slot_value inputs_sha256 \
     input_span_index input_list_validate \
     universe_seconds wall_ms integrate_registry \
@@ -121,7 +122,9 @@ LD_LIBRARY_PATH=target/release target/abi-check/abi_check \
     conformance/overlay/layer/surface-under-overlay.bin \
     conformance/sheet/valid/rhythms-2-zstd.bin \
     conformance/overlay/valid/ends.bin \
-    conformance/sheet/valid/ends.bin
+    conformance/sheet/valid/ends.bin \
+    conformance/gas/valid/heights-2-zstd.bin \
+    conformance/gas/valid/ends.bin
 
 step "12. example modules for wasm32"
 cargo build -p gx-module-test -p gx-module-frame -p gx-module-reader -p gx-module-overlay \

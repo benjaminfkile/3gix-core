@@ -1,0 +1,36 @@
+{
+  "tiles": {
+    "empty.bin": {
+      "heights": 0,
+      "key": "s-5-3-2-1-2"
+    },
+    "ends.bin": {
+      "heights": 0,
+      "key": "s-5-3-2-1-2"
+    },
+    "heights-2-raw.bin": {
+      "heights": 2,
+      "key": "s-5-3-2-1-2"
+    },
+    "heights-2-zstd.bin": {
+      "heights": 2,
+      "key": "s-5-3-2-1-2"
+    },
+    "heights-32-raw.bin": {
+      "heights": 32,
+      "key": "s-5-3-2-1-2"
+    },
+    "heights-32-zstd.bin": {
+      "heights": 32,
+      "key": "s-5-3-2-1-2"
+    },
+    "zero-density-raw.bin": {
+      "heights": 6,
+      "key": "s-5-3-2-1-2"
+    },
+    "zero-density-zstd.bin": {
+      "heights": 6,
+      "key": "s-5-3-2-1-2"
+    }
+  }
+}
